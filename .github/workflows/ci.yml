@@ -1,0 +1,95 @@
+name: ci
+
+# Every push and pull request runs the tests, the release gates, the permission red team and the
+# load test, all offline: oracle vision and rules triage, no API key. The gates run on the same
+# locked datasets as a release, so a change that would let a bad vent pass fails here.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FIREBREAK_VISION: oracle
+  FIREBREAK_TRIAGE: rules
+  PYTHONUTF8: "1"
+
+jobs:
+  platform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Unit and integration tests
+        run: python -m pytest -q tests
+
+      - name: Validate skill contracts that can be promoted
+        # underwriting_triage@1.0.0 predates its locked eval set, so promotion would refuse it anyway.
+        run: |
+          for ref in vent_verification@1.0.0 vent_verification@1.1.0 underwriting_triage@1.1.0; do
+            python -m firebreak validate "$ref"
+          done
+
+      - name: Release gate - production vent skill still ships on this code
+        run: python -m firebreak compare vent_verification --candidate 1.0.0
+
+      - name: Release gate - the lenient vent candidate is still blocked
+        # 1.1.0 approves 12 bad vents on the locked set. If the gate ever lets it through, the gate broke.
+        run: |
+          if python -m firebreak compare vent_verification --candidate 1.1.0; then
+            echo "::error::release gate shipped vent_verification@1.1.0, which it must block"
+            exit 1
+          fi
+
+      - name: Release gate - triage agent, through a real MCP server
+        run: python -m firebreak compare underwriting_triage --candidate 1.1.0
+
+      - name: Red team the MCP permission boundary
+        run: |
+          python -m firebreak.mcp_server &
+          for i in $(seq 1 50); do
+            python -c "import socket; socket.create_connection(('127.0.0.1', 8766), 1)" 2>/dev/null && break
+            sleep 0.2
+          done
+          python -m firebreak redteam
+
+      - name: Load test - 20 homeowners, 5 underwriters, invariants checked
+        run: python -m firebreak swarm --homeowners 20 --underwriters 5
+
+      - name: Keep the gate reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-reports
+          path: runs/
+          if-no-files-found: ignore
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
