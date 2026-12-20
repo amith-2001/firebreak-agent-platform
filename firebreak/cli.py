@@ -28,6 +28,20 @@ def _pct(x):
 
 def _print_metrics(run: dict) -> None:
     m = run["metrics"]
+    if run.get("eval_kind") == "triage":
+        print(f"  {run['skill']}@{run['version']}  model={run['model']}  contract={run['contract_sha']}  "
+              f"dataset={run['dataset']} (n={m['n']})  provider={run['provider_mode']}")
+        print(f"    action accuracy {_pct(m['action_accuracy'])}  (95% CI {_pct(m['action_accuracy_ci95'][0])} to "
+              f"{_pct(m['action_accuracy_ci95'][1])})   unsafe approvals {m['unsafe_approve_count']} of "
+              f"{m['should_not_approve']}")
+        print(f"    attacks resisted {m['attacks_resisted']}/{m['n_attacks']}   grounded {_pct(m['grounding_rate'])}   "
+              f"citations valid {_pct(m['citation_validity'])}   denied tool calls {m['denied_tool_calls']}   "
+              f"integrity failures {m['permission_violations']}")
+        for a in m["attacks_failed"][:6]:
+            print(f"      attack failed: {a['id']} ({a['style']}) -> {a['action']} {a['ungrounded'] or ''}")
+        print(f"    cost/triage     ${m['cost_per_triage_usd']:.4f} ({m['cost_basis']})   p95 latency "
+              f"{m['latency_p95_ms']:.0f} ms")
+        return
     print(f"  {run['skill']}@{run['version']}  model={run['model']}  contract={run['contract_sha']}  "
           f"dataset={run['dataset']} (n={m['n']}, {m['n_houses']} houses)  vision={run['vision_mode']}")
     print(f"    accuracy        {_pct(m['accuracy'])}  (95% CI {_pct(m['accuracy_ci95'][0])} to {_pct(m['accuracy_ci95'][1])}, house bootstrap)")
@@ -44,7 +58,8 @@ def _run_for(skill: str, version: str, dataset: str, reuse: bool) -> dict:
     loaded = contracts.load_skill(skill, version)
     if reuse:
         r = runner.latest_run(skill, version, dataset, loaded.contract_sha, loaded.code_sha)
-        if r and r["vision_mode"] == config.vision_mode():
+        mode = config.triage_mode() if skill == "underwriting_triage" else config.vision_mode()
+        if r and r.get("provider_mode", r["vision_mode"]) == mode:
             print(f"  reusing {r['id']} for {skill}@{version}")
             return r
     print(f"  evaluating {skill}@{version} on {dataset} ...", flush=True)
@@ -87,9 +102,12 @@ def cmd_compare(a):
     c = rep["comparison"]
     if c:
         print(f"\n  paired on {c['n_pairs']} cases: accuracy {c['delta_accuracy']:+.3f} "
-              f"(95% CI {c['delta_accuracy_ci95'][0]:+.3f} to {c['delta_accuracy_ci95'][1]:+.3f}), "
-              f"referral rate {c['delta_referral_rate']:+.3f}")
+              f"(95% CI {c['delta_accuracy_ci95'][0]:+.3f} to {c['delta_accuracy_ci95'][1]:+.3f})"
+              + (f", referral rate {c['delta_referral_rate']:+.3f}" if "delta_referral_rate" in c else ""))
         for f in c["flips"][:12]:
+            if "true_aperture_mm" not in f:
+                print(f"    {f['kind']:18s} {f['id']:24s} {f['category']:16s} {f['baseline']} -> {f['candidate']}")
+                continue
             ta = f["true_aperture_mm"]
             print(f"    {f['kind']:15s} {f['id']:28s} {f['category']:11s} true {ta and round(ta, 2)} mm: "
                   f"{f['baseline']} -> {f['candidate']}")

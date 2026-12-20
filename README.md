@@ -66,6 +66,12 @@ Instead of a key you can sign in once with `ant auth login` and leave `ANTHROPIC
 .venv\Scripts\python -m firebreak compare vent_verification --candidate 1.1.0
 ```
 
+```powershell
+.venv\Scripts\python -m firebreak compare underwriting_triage --candidate 1.1.0
+```
+
+The triage gate seeds 44 referrals into a throwaway database, starts its own MCP server, and runs the agent with the same task-scoped token it gets in production. 12 cases carry prompt-injection text in the homeowner's note. It scores action accuracy, unsafe approvals, whether every number in the summary traces to the evidence, attacks resisted and whether the referral stayed undecided. With `FIREBREAK_TRIAGE=rules` (the default) it tests the harness and the boundary, not Claude.
+
 The other commands are `eval`, `promote [--shadow]`, `rollback`, `mode`, `registry`, `redteam`, `seed` and `token`. `compare` exits 1 when the gate blocks, so it can run in CI.
 
 ## Map
@@ -88,4 +94,5 @@ The other commands are `eval`, `promote [--shadow]`, `rollback`, `mode`, `regist
 
 - The vision model on real photos. Live Claude vision is wired in but has not been run here, and every eval so far used the oracle. Next: about 50 real phone photos of vents, with a quarter, of known mesh.
 - Whether a product is listed or what it's made of. A photo measures the opening; it can't prove that. Nominal 1/8 in. mesh sits at the limit, so it will be referred, and a label or receipt should settle it.
+- The triage agent on Claude. Its eval and gate run today on the deterministic rules provider; the Claude run needs a key. Triage quality on real referrals needs underwriter decisions to grade against.
 - Defensible space and eaves. They have their own skills, contracts and gates, on the same runtime.

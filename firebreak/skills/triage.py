@@ -50,7 +50,7 @@ def rules_triage(ref: dict, ev: dict) -> dict:
         return dict(priority="high", category="damaged_screen", recommended_action="request_retake",
                     summary="Vision flagged a possible tear in the screen. Ask for a close-up of the damaged area; "
                             "a torn screen fails regardless of mesh size.",
-                    evidence_cited=["flags.damaged"] + (["measurement.aperture_mm"] if m else []))
+                    evidence_cited=["reason_code"] + (["measurement.aperture_mm"] if m else []))
     if code == "supervised_confirm_verification":
         return dict(priority="low", category="confirm_verification", recommended_action="approve",
                     summary=f"Skill verified the vent: opening {m.get('aperture_mm', 0):.2f} mm, band fully inside "
@@ -68,9 +68,13 @@ async def _claude(client: Client, inputs: TriageInput, ctx: SkillContext, allowe
     listed = (await client.list_tools()).tools
     tools = [async_mcp_tool(t, client.session) for t in listed if f"underwriting.{t.name}" in allowed]
     spec = ctx.skill.contract.model
+    # Server-side fallback: if the model declines, the API retries on a fallback model.
+    fallback = (dict(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+                if spec.fallbacks == "default" else {})
     try:
         runner = AsyncAnthropic(max_retries=2).beta.messages.tool_runner(
-            model=spec.id, max_tokens=spec.max_tokens, system=SYSTEM, tools=tools, max_iterations=6,
+            model=spec.id, max_tokens=spec.max_tokens, system=ctx.skill.prompt_text or SYSTEM, tools=tools,
+            max_iterations=6, **fallback,
             output_config={"effort": spec.effort},
             messages=[{"role": "user", "content": f"Triage referral {inputs.referral_id}."}])
         async for msg in runner:

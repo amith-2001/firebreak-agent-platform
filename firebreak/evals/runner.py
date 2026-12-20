@@ -104,6 +104,9 @@ def metrics(cases: list[dict]) -> dict:
 
 
 def run_eval(skill: str, version: str, dataset: str | None = None, workers: int = 4) -> dict:
+    if skill == "underwriting_triage":  # an agent eval: seeded referrals, real MCP server, own process
+        from .triage_eval import run_eval as run_triage_eval
+        return run_triage_eval(skill, version, dataset, workers)
     loaded = contracts.load_skill(skill, version)
     dataset = dataset or loaded.contract.eval_dataset
     info = ds.verify_lock(dataset)
@@ -135,7 +138,8 @@ def list_runs() -> list[dict]:
     for p in sorted(config.RUNS_DIR.glob("run_*.json"), reverse=True):
         r = json.loads(p.read_text())
         out.append({k: r[k] for k in ("id", "skill", "version", "contract_sha", "model", "dataset", "vision_mode",
-                                      "created_at")} | {"code_sha": r.get("code_sha")} | {"metrics": {k: v for k, v in r["metrics"].items()
+                                      "created_at")} | {"code_sha": r.get("code_sha"),
+                                                        "provider_mode": r.get("provider_mode", r["vision_mode"])} | {"metrics": {k: v for k, v in r["metrics"].items()
                                                                     if k not in ("confusion",)}})
     return out
 

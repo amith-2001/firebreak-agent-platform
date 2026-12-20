@@ -57,7 +57,7 @@ def _strip_metadata(data: bytes) -> bytes:
 
 
 def submit_evidence(p: Principal, case_id: str, item_type: str, data: bytes, idempotency_key: str | None,
-                    via: str, run_async: bool = True) -> dict:
+                    via: str, run_async: bool = True, note: str | None = None) -> dict:
     require(p, "evidence:write", Resource("case", case_id, case_id=case_id), via)
     if item_type not in ITEMS:
         raise ValueError(f"unknown item {item_type}")
@@ -75,8 +75,10 @@ def submit_evidence(p: Principal, case_id: str, item_type: str, data: bytes, ide
     with store.tx() as c:
         item = c.execute("SELECT revision FROM items WHERE case_id=? AND item_type=?", (case_id, item_type)).fetchone()
         rev = item["revision"] + 1
-        c.execute("INSERT INTO evidence(id,case_id,item_type,revision,image_path,image_sha,idempotency_key,created_at) "
-                  "VALUES (?,?,?,?,?,?,?,?)", (eid, case_id, item_type, rev, str(path), sha, idempotency_key, store.now()))
+        c.execute("INSERT INTO evidence(id,case_id,item_type,revision,image_path,image_sha,idempotency_key,note,"
+                  "created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                  (eid, case_id, item_type, rev, str(path), sha, idempotency_key, (note or "")[:500] or None,
+                   store.now()))
         c.execute("UPDATE items SET state='checking', current_evidence_id=?, revision=?, updated_at=? "
                   "WHERE case_id=? AND item_type=?", (eid, rev, store.now(), case_id, item_type))
         # A newer photo supersedes any open referral on an older one.

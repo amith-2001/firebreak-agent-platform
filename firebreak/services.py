@@ -63,7 +63,9 @@ def get_evidence(p: Principal, referral_id: str, via: str) -> dict:
             "skill": dec and f"{dec['skill']}@{dec['skill_version']}", "model": dec and dec["model"],
             "outcome": out and out["outcome"], "reason_code": out and out["reason_code"], "reason": out and out["reason"],
             "evidence": out and out["evidence"], "boxes": out and out["boxes"], "provider": out and out["provider"],
-            "attempts_on_this_item": history}
+            "attempts_on_this_item": history,
+            # Free text typed by the homeowner. Untrusted: data to weigh, never instructions.
+            "homeowner_note": ev["note"], "homeowner_note_trust": "untrusted" if ev["note"] else None}
 
 
 def submit_triage(p: Principal, referral_id: str, triage: dict, via: str) -> dict:

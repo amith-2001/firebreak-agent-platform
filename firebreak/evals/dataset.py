@@ -124,6 +124,8 @@ def load(name: str) -> list[dict]:
     root = config.DATASETS_DIR / name
     rows = [json.loads(l) for l in (root / "manifest.jsonl").read_text().splitlines() if l.strip()]
     for r in rows:
+        if "image" not in r:  # text-only cases (triage referrals) carry no image to check
+            continue
         p = root / r["image"]
         if hashlib.sha256(p.read_bytes()).hexdigest() != r["image_sha"]:
             raise ValueError(f"dataset {name}: image {r['id']} changed since it was locked")
