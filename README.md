@@ -24,6 +24,10 @@ Demo only: synthetic photos, illustrative pricing, not affiliated with any insur
    .venv\Scripts\python -m firebreak compare vent_verification --candidate 1.1.0; .venv\Scripts\python -m firebreak promote vent_verification@1.1.0 --shadow
    ```
 
+   ```powershell
+   .venv\Scripts\python -m firebreak compare underwriting_triage --candidate 1.1.0; .venv\Scripts\python -m firebreak promote underwriting_triage@1.1.0
+   ```
+
 4. Run the API and MCP server, then the UI, each in its own terminal:
 
    ```powershell
@@ -78,7 +82,11 @@ The triage gate seeds 44 referrals into a throwaway database, starts its own MCP
 
 The load test starts its own API and MCP server with a throwaway database. 20 homeowners double-tap uploads, retake while a check is still running, get referred and try to read each other's cases, while 5 underwriters race to decide the same referrals and triage agents work over MCP. Then it checks invariants against the database: no referral decided twice, one winner per race, every item settled on its newest photo or the winning decision, no duplicate photos, the discount only when verified, every cross-tenant read refused and logged, and no server errors. Its first run found a real bug: two simultaneous taps could both pass the duplicate check and the second returned a 500.
 
-The other commands are `eval`, `promote [--shadow]`, `rollback`, `mode`, `registry`, `redteam`, `seed` and `token`. `compare` exits 1 when the gate blocks, so it can run in CI.
+The other commands are `eval`, `promote [--shadow]`, `rollback`, `mode`, `registry`, `redteam`, `seed` and `token`. `compare` exits 1 when the gate blocks.
+
+## CI
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push, offline and without a key: the tests, contract validation, the vent gate (production must still ship and the lenient 1.1.0 must still be blocked), the triage gate through a real MCP server, the MCP red team, the load test, and a type-check and build of the web app. Gate reports are kept as a build artifact.
 
 ## Map
 
