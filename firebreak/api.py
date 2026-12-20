@@ -61,6 +61,12 @@ def _startup():
         print(f"resumed {n} pending checks")
 
 
+@app.on_event("shutdown")
+def _shutdown():
+    # Let running checks and triage finish; anything cut off resumes on the next start.
+    workflow.drain(10)
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True, "vision": config.vision_mode(), "triage": config.triage_mode(), "demo": DEMO,

@@ -19,6 +19,9 @@ def tmp_db(tmp_path, monkeypatch):
     monkeypatch.setenv("FIREBREAK_DB", str(tmp_path / "t.db"))
     store.reset_connection()
     yield
+    # Background steps (a check, then a triage) must finish while this test's database is still
+    # selected; otherwise they write into whatever database the next setting names.
+    assert workflow.drain(60), "background workflow steps did not finish"
     store.reset_connection()
 
 
