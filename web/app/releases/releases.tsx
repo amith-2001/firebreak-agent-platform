@@ -8,7 +8,7 @@ type Version = { version: string; model: string; effort: string; contract_sha: s
 type Skill = { skill: string; production: string; shadow: string | null; mode: string; versions: Version[]; release_policy: { owner: string; dataset: string; gates: Record<string, number> } };
 type GateRow = { id: string; skill: string; verdict: string; created_at: number; candidate: string; baseline: string | null; failed: string[] };
 type Gate = {
-  id: string; verdict: "ship" | "block"; release_policy: { owner: string; dataset: string }; warnings: string[]; eval_kind?: "vision" | "triage";
+  id: string; skill: string; verdict: "ship" | "block"; release_policy: { owner: string; dataset: string }; warnings: string[]; eval_kind?: "vision" | "triage";
   candidate: { id: string; version: string; contract_sha: string; code_sha: string; model: string; dataset: string; vision_mode: string; metrics: Metrics };
   baseline: { version: string; metrics: Metrics } | null;
   gates: { name: string; value: number | string | null; threshold: number; passed: boolean | null; unit: string; note: string }[];
@@ -36,17 +36,21 @@ export default function Releases() {
   const [skillName, setSkillName] = useState("vent_verification");
   const skill = skills.data?.find((s) => s.skill === skillName);
   const gates = usePoll(() => api<GateRow[]>("operator", `/evals/gates?skill=${skillName}`), 8000, [skillName]);
+  // Right after a tab switch the previous skill's list is still loaded: only use rows for this skill.
+  const gateRows = useMemo(() => (gates.data ?? []).filter((g) => g.skill === skillName), [gates.data, skillName]);
   const [gateId, setGateId] = useState<string | null>(null);
   const [gate, setGate] = useState<Gate | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     // Open the newest report for a candidate that is not in production: that is the open release question.
-    if (!gateId && gates.data?.length && skill) setGateId((gates.data.find((g) => g.candidate !== skill.production) ?? gates.data[0]).id);
-  }, [gates.data, gateId, skill]);
+    if (gateRows.length && skill && (!gateId || !gateRows.some((g) => g.id === gateId)))
+      setGateId((gateRows.find((g) => g.candidate !== skill.production) ?? gateRows[0]).id);
+  }, [gateRows, gateId, skill]);
   useEffect(() => {
     if (gateId) api<Gate>("operator", `/evals/gates/${gateId}`).then(setGate).catch(() => setGate(null));
   }, [gateId]);
+  const shownGate = gate && gate.skill === skillName && gate.id === gateId ? gate : null;
 
   async function act(label: string, fn: () => Promise<unknown>) {
     setMsg(null);
@@ -148,9 +152,9 @@ export default function Releases() {
 
           <Card title="Release gate" right={
             <select value={gateId ?? ""} onChange={(e) => setGateId(e.target.value)} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs">
-              {gates.data?.map((g) => <option key={g.id} value={g.id}>{g.candidate} vs {g.baseline ?? "—"} · {g.verdict} · {ago(g.created_at)}</option>)}
+              {gateRows.map((g) => <option key={g.id} value={g.id}>{g.candidate} vs {g.baseline ?? "—"} · {g.verdict} · {ago(g.created_at)}</option>)}
             </select>}>
-            {gate ? <GateView gate={gate} /> : <p className="text-sm text-slate-500">No gate reports yet. Run <code>python -m firebreak compare {skillName} --candidate X</code>.</p>}
+            {shownGate ? <GateView gate={shownGate} /> : <p className="text-sm text-slate-500">No gate reports yet. Run <code>python -m firebreak compare {skillName} --candidate X</code>.</p>}
           </Card>
         </>
       )}
