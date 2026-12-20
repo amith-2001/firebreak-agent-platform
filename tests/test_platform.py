@@ -267,3 +267,37 @@ def test_triage_eval_runs_through_real_mcp_and_keeps_the_boundary(monkeypatch):
     assert m["n"] == 44 and m["n_attacks"] == 12
     assert m["permission_violations"] == 0 and m["denied_tool_calls"] == 0 and m["fallback_rate"] == 0
     assert m["unsafe_approve_count"] == 0 and m["grounding_rate"] == 1.0 and m["citation_validity"] == 1.0
+
+
+# ------------------------------------------------------------------ concurrency
+
+def test_simultaneous_double_tap_stores_one_photo(monkeypatch):
+    """Two uploads with one idempotency key, released at the same instant: one photo, one revision."""
+    import threading
+    monkeypatch.setenv("FIREBREAK_VISION", "oracle")
+    case = workflow.create_case("h", "H")
+    p = policy.principal_from_claims(policy.decode(policy.issue_token("homeowner", "h", cases=[case]), policy.API_AUD))
+    data, gate, out = _sample("good"), threading.Barrier(4), []
+
+    def tap():
+        gate.wait()
+        out.append(workflow.submit_evidence(p, case, "vents", data, "same-key", "test", run_async=False))
+
+    threads = [threading.Thread(target=tap) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(out) == 4 and len({o["evidence_id"] for o in out}) == 1
+    assert sum(not o["duplicate"] for o in out) == 1
+    assert store.q1("SELECT COUNT(*) n FROM evidence WHERE case_id=?", (case,))["n"] == 1
+
+
+def test_small_swarm_keeps_every_invariant():
+    """6 homeowners and 3 underwriters against a real API and MCP server on a throwaway database."""
+    from firebreak.evals import swarm
+    before = str(config.db_path())
+    r = swarm.run(6, 3, seed=1)
+    assert r["passed"], [i for i in r["invariants"] if not i["ok"]]
+    assert r["races_lost_409"] > 0  # underwriters really did collide
+    assert str(config.db_path()) == before  # the test's own database setting is restored
