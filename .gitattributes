@@ -1,0 +1,7 @@
+# Check out text files with LF line endings on every OS. Skill contracts, prompts and code
+# are hashed byte for byte (contract, prompt and code hashes), and so is the locked
+# dataset's manifest, so line endings must not change between machines.
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.ico binary
