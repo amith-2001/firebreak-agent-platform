@@ -175,6 +175,11 @@ def cmd_redteam(a):
     return main()
 
 
+def cmd_swarm(a):
+    from .evals.swarm import main
+    return main(["--homeowners", str(a.homeowners), "--underwriters", str(a.underwriters), "--seed", str(a.seed)])
+
+
 def cmd_serve(a):
     env = dict(os.environ)
     mcp = subprocess.Popen([sys.executable, "-m", "firebreak.mcp_server"], env=env)
@@ -211,6 +216,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("seed"); p.set_defaults(fn=cmd_seed)
     p = sub.add_parser("redteam"); p.set_defaults(fn=cmd_redteam)
     p = sub.add_parser("serve"); p.set_defaults(fn=cmd_serve)
+    p = sub.add_parser("swarm", help="load test: many homeowners and underwriters at once, then invariants")
+    p.add_argument("--homeowners", type=int, default=20); p.add_argument("--underwriters", type=int, default=5)
+    p.add_argument("--seed", type=int, default=0); p.set_defaults(fn=cmd_swarm)
     a = ap.parse_args(argv)
     try:
         return a.fn(a)
