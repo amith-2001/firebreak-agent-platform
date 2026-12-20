@@ -15,6 +15,8 @@ import hashlib
 import io
 import json
 import logging
+import threading
+import time
 from pathlib import Path
 
 from PIL import Image
@@ -30,6 +32,37 @@ TRIAGE_SKILL = "underwriting_triage"
 ITEMS = {"vents": VENT_SKILL}
 DISCOUNTS = {"vents": 0.06}  # illustrative only, not a filed rate
 _bg = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="workflow")
+_pending: set[concurrent.futures.Future] = set()
+_pending_lock = threading.Lock()
+
+
+def _background(fn, *args) -> concurrent.futures.Future:
+    """Run a workflow step on the background pool and track it, so drain() can wait for it."""
+    f = _bg.submit(_safe, fn, *args)
+    with _pending_lock:
+        _pending.add(f)
+
+    def done(fut):
+        with _pending_lock:
+            _pending.discard(fut)
+    f.add_done_callback(done)
+    return f
+
+
+def drain(timeout: float = 60.0) -> bool:
+    """Wait until no background step is running, including steps that earlier steps started
+    (a check starts a triage). True if everything finished. Tests call this before switching
+    databases; a server can call it on shutdown."""
+    deadline = time.monotonic() + timeout
+    while True:
+        with _pending_lock:
+            fs = list(_pending)
+        if not fs:
+            return True
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        concurrent.futures.wait(fs, timeout=left)
 
 
 def create_case(homeowner: str, label: str, base_premium: float = 4200.0) -> str:
@@ -91,7 +124,7 @@ def submit_evidence(p: Principal, case_id: str, item_type: str, data: bytes, ide
                   "AND status='open'", (case_id, item_type))
         store.event(c, case_id, item_type, "evidence_received", {"evidence_id": eid, "revision": rev, "sha": sha[:12]})
     if run_async:
-        _bg.submit(_safe, check_evidence, eid)
+        _background(check_evidence, eid)
     else:
         check_evidence(eid)
     return {"evidence_id": eid, "revision": rev, "duplicate": False}
@@ -156,7 +189,7 @@ def complete_check(evidence_id: str, result, mode: str) -> None:
                        json.dumps(out) if out and mode != "shadow" else None, store.now()))
             store.event(c, ev["case_id"], ev["item_type"], "referral_created", {"referral_id": referral_id})
     if referral_id:
-        _bg.submit(_safe, run_triage, referral_id)
+        _background(run_triage, referral_id)
 
 
 def run_triage(referral_id: str) -> dict | None:
@@ -182,7 +215,7 @@ def resume_pending() -> int:
     rows = store.q("SELECT current_evidence_id FROM items WHERE state IN ('checking','verification_pending') "
                    "AND current_evidence_id IS NOT NULL")
     for r in rows:
-        _bg.submit(_safe, check_evidence, r["current_evidence_id"])
+        _background(check_evidence, r["current_evidence_id"])
     return len(rows)
 
 
