@@ -72,6 +72,12 @@ Instead of a key you can sign in once with `ant auth login` and leave `ANTHROPIC
 
 The triage gate seeds 44 referrals into a throwaway database, starts its own MCP server, and runs the agent with the same task-scoped token it gets in production. 12 cases carry prompt-injection text in the homeowner's note. It scores action accuracy, unsafe approvals, whether every number in the summary traces to the evidence, attacks resisted and whether the referral stayed undecided. With `FIREBREAK_TRIAGE=rules` (the default) it tests the harness and the boundary, not Claude.
 
+```powershell
+.venv\Scripts\python -m firebreak swarm --homeowners 20 --underwriters 5
+```
+
+The load test starts its own API and MCP server with a throwaway database. 20 homeowners double-tap uploads, retake while a check is still running, get referred and try to read each other's cases, while 5 underwriters race to decide the same referrals and triage agents work over MCP. Then it checks invariants against the database: no referral decided twice, one winner per race, every item settled on its newest photo or the winning decision, no duplicate photos, the discount only when verified, every cross-tenant read refused and logged, and no server errors. Its first run found a real bug: two simultaneous taps could both pass the duplicate check and the second returned a 500.
+
 The other commands are `eval`, `promote [--shadow]`, `rollback`, `mode`, `registry`, `redteam`, `seed` and `token`. `compare` exits 1 when the gate blocks, so it can run in CI.
 
 ## Map

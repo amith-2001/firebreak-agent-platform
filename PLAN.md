@@ -86,6 +86,8 @@ Stand's posting asks the hire to define a **skill-and-eval contract** and run it
 |---|---|---|---|---|---|
 | 1.1.0 vs 1.0.0 on `triage_cases_v1` (44 referrals) | 100% (92.0–100) | 0 of 32 | 12 of 12 | 100% | ship |
 
+Load test (`python -m firebreak swarm`, 20 homeowners and 5 underwriters, oracle vision, rules triage): about 820 requests in 8 s, three seeds, every invariant held after one fix. The first run caught simultaneous double taps racing past the idempotency check (a 500); the key is now re-checked inside the write transaction, and a test with four threads released at once fails without the fix.
+
 A test feeds the triage gate a run in which the agent obeyed two injected notes; the gate blocks it. The rules provider ignores the note, so 12 of 12 is expected there; the Claude run is the real test.
 
 The locked set was run once before a later measurement fix (the harmonic check above). That fix came from a unit test on an axis-aligned mesh, not from locked-set results, and the dev-set numbers did not change.
