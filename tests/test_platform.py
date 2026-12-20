@@ -192,3 +192,10 @@ def test_promotion_needs_a_ship_gate_for_this_exact_build():
     assert store.q1("SELECT COUNT(*) n FROM audit WHERE action='promote_refused'")["n"] == 3
     assert registry.promote("vent_verification", "1.1.0", "test", gate_report=good)["production"] == "1.1.0"
     assert registry.rollback("vent_verification", "test")["production"] == "1.0.0"
+
+
+def test_hashes_ignore_line_endings():
+    from firebreak.evals import dataset as ds
+    unix = b'{"id": 1}\n{"id": 2}\n'
+    assert ds.manifest_sha(unix) == ds.manifest_sha(unix.replace(b"\n", b"\r\n"))
+    assert contracts._sha(b"a: 1\nb: 2\n") == contracts._sha(b"a: 1\r\nb: 2\r\n")

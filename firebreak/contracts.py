@@ -135,8 +135,13 @@ class LoadedSkill(BaseModel):
         return f"{self.contract.name}@{self.contract.version}"
 
 
+def canonical(data: bytes) -> bytes:
+    """Line endings normalised, so a file hashes the same on Windows and Unix checkouts."""
+    return data.replace(b"\r\n", b"\n")
+
+
 def _sha(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()[:16]
+    return hashlib.sha256(canonical(data)).hexdigest()[:16]
 
 
 def code_sha(entrypoint: str) -> str:
@@ -153,7 +158,7 @@ def code_sha(entrypoint: str) -> str:
         files = sorted(origin.parent.glob("*.py"))
     h = hashlib.sha256()
     for f in files:
-        h.update(f.name.encode()); h.update(f.read_bytes())
+        h.update(f.name.encode()); h.update(canonical(f.read_bytes()))
     return h.hexdigest()[:16]
 
 

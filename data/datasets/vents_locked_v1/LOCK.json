@@ -1,7 +1,13 @@
 {
   "dataset": "vents_locked_v1",
-  "manifest_sha": "ea474d7446a9c16c3cb61ae6aaec2c45c5ce9aa18f4fe423e21cdac5d882eabf",
+  "manifest_sha": "e05cf0870bf850abf0c33b24b8ac3e6e140ac8bf099a12a7bf3de008f4cb25c7",
   "n_cases": 120,
   "locked_at": 1797748331.6985536,
-  "generator": "firebreak.evals.synth v1"
+  "generator": "firebreak.evals.synth v1",
+  "hash": "sha256 of manifest.jsonl with LF line endings",
+  "rehashed": {
+    "at": 1797752654.2513356,
+    "why": "hash now ignores line endings; records unchanged",
+    "previous_manifest_sha": "ea474d7446a9c16c3cb61ae6aaec2c45c5ce9aa18f4fe423e21cdac5d882eabf"
+  }
 }

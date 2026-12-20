@@ -86,16 +86,24 @@ def generate(name: str, n_houses: int, photos_per_house: int, seed: int) -> Path
                          "category": category, "acceptable": acceptable,
                          "true_aperture_mm": truth["aperture_mm"], "compliant": category in ("compliant",) or (
                              category == "near_limit" and "verified" in acceptable)})
-    (root / "manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (root / "manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), newline="\n")
     return root
+
+
+HASH_SCHEME = "sha256 of manifest.jsonl with LF line endings"
+
+
+def manifest_sha(manifest: bytes) -> str:
+    from ..contracts import canonical
+    return hashlib.sha256(canonical(manifest)).hexdigest()
 
 
 def lock(name: str) -> dict:
     root = config.DATASETS_DIR / name
     manifest = (root / "manifest.jsonl").read_bytes()
-    info = {"dataset": name, "manifest_sha": hashlib.sha256(manifest).hexdigest(),
+    info = {"dataset": name, "manifest_sha": manifest_sha(manifest), "hash": HASH_SCHEME,
             "n_cases": len(manifest.splitlines()), "locked_at": time.time(), "generator": "firebreak.evals.synth v1"}
-    (root / "LOCK.json").write_text(json.dumps(info, indent=2))
+    (root / "LOCK.json").write_text(json.dumps(info, indent=2) + "\n", newline="\n")
     return info
 
 
@@ -106,7 +114,7 @@ def verify_lock(name: str) -> dict:
         raise FileNotFoundError(f"dataset {name} is not locked")
     info = json.loads(lock_path.read_text())
     manifest = (root / "manifest.jsonl").read_bytes()
-    if hashlib.sha256(manifest).hexdigest() != info["manifest_sha"]:
+    if manifest_sha(manifest) != info["manifest_sha"]:
         raise ValueError(f"dataset {name}: manifest changed since it was locked")
     return info
 
