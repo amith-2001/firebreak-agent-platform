@@ -73,6 +73,11 @@ def submit_evidence(p: Principal, case_id: str, item_type: str, data: bytes, ide
         path.write_bytes(data)
     eid = store.new_id("ev")
     with store.tx() as c:
+        if idempotency_key:  # check again under the write lock: two taps can both pass the check above
+            prev = c.execute("SELECT id, revision FROM evidence WHERE case_id=? AND item_type=? AND idempotency_key=?",
+                             (case_id, item_type, idempotency_key)).fetchone()
+            if prev:
+                return {"evidence_id": prev["id"], "revision": prev["revision"], "duplicate": True}
         item = c.execute("SELECT revision FROM items WHERE case_id=? AND item_type=?", (case_id, item_type)).fetchone()
         rev = item["revision"] + 1
         c.execute("INSERT INTO evidence(id,case_id,item_type,revision,image_path,image_sha,idempotency_key,note,"
