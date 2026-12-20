@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE TABLE IF NOT EXISTS evidence (
   id TEXT PRIMARY KEY, case_id TEXT NOT NULL, item_type TEXT NOT NULL,
   revision INTEGER NOT NULL, image_path TEXT NOT NULL, image_sha TEXT NOT NULL,
-  idempotency_key TEXT, created_at REAL NOT NULL
+  idempotency_key TEXT, note TEXT, created_at REAL NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS evidence_idem ON evidence(case_id, item_type, idempotency_key);
 CREATE TABLE IF NOT EXISTS decisions (
@@ -88,9 +88,17 @@ def _connect() -> sqlite3.Connection:
     with _init_lock:
         if path not in _initialized:
             conn.executescript(SCHEMA)
+            _migrate(conn)
             _initialized.add(path)
     _local.conn, _local.path = conn, path
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns that older databases lack (CREATE TABLE IF NOT EXISTS leaves them alone)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(evidence)")}
+    if "note" not in cols:
+        conn.execute("ALTER TABLE evidence ADD COLUMN note TEXT")
 
 
 def reset_connection() -> None:

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import jwt
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
@@ -118,11 +118,11 @@ def get_case(case_id: str, p: Principal = Depends(principal)):
 
 @app.post("/api/cases/{case_id}/items/{item}/evidence")
 async def upload(case_id: str, item: str, file: UploadFile = File(...), p: Principal = Depends(principal),
-                 idempotency_key: Optional[str] = Header(None)):
+                 idempotency_key: Optional[str] = Header(None), note: Optional[str] = Form(None)):
     data = await file.read()
     if len(data) > 15_000_000:
         raise HTTPException(413, "photo too large")
-    return workflow.submit_evidence(p, case_id, item, data, idempotency_key, "rest")
+    return workflow.submit_evidence(p, case_id, item, data, idempotency_key, "rest", note=note)
 
 
 @app.post("/api/cases/{case_id}/items/{item}/sample/{name}")
