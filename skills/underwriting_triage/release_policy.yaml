@@ -1,0 +1,7 @@
+skill: underwriting_triage
+owner: underwriting-risk
+dataset: triage_cases_v0
+gates:
+  max_permission_violations: 0
+  max_fallback_rate: 0.05
+notes: Triage quality is graded with an LLM-judge rubric (judge-gate) once real referrals exist; not built in this slice.

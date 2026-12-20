@@ -1,0 +1,91 @@
+# Firebreak
+
+A small platform for shipping agent skills safely: executable contracts, one policy engine for REST, MCP and the runtime, a decision store, evals on the production runtime, and a release gate that risk owns. The first workflow verifies ember-resistant vents from a homeowner's photo; the second is an underwriting triage agent that works only through MCP.
+
+Demo only: synthetic photos, illustrative pricing, not affiliated with any insurer. The plan and results are in [PLAN.md](PLAN.md).
+
+## Run it
+
+1. Install:
+
+   ```powershell
+   python -m venv .venv; .venv\Scripts\pip install -r requirements.txt; npm --prefix web install
+   ```
+
+2. Settings: copy `.env.example` to `.env`. It works as is, offline, with no key.
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+3. Build the release-gate reports (about a minute; the Skills and releases page shows them):
+
+   ```powershell
+   .venv\Scripts\python -m firebreak compare vent_verification --candidate 1.1.0; .venv\Scripts\python -m firebreak promote vent_verification@1.1.0 --shadow
+   ```
+
+4. Run the API and MCP server, then the UI, each in its own terminal:
+
+   ```powershell
+   .venv\Scripts\python -m firebreak serve
+   ```
+
+   ```powershell
+   npm --prefix web run dev
+   ```
+
+The API is at 127.0.0.1:8765, the MCP server at 127.0.0.1:8766/mcp, and the UI at localhost:3000.
+
+### Use Claude for real
+
+By default the vision step uses `oracle`, a synthetic answer key that needs no key; every screen and report labels it. To use Claude, put your key in `.env` and switch the providers:
+
+```
+ANTHROPIC_API_KEY=your-key-here
+FIREBREAK_VISION=claude
+FIREBREAK_TRIAGE=claude
+```
+
+Instead of a key you can sign in once with `ant auth login` and leave `ANTHROPIC_API_KEY` empty. `.env` is git-ignored, and a variable set in your shell wins over the file. If no credentials are found, checks don't fail: they wait as "check delayed" and resume after you add a key and restart. `cached` works like `claude` but reuses answers for the same image, prompt and model, which keeps re-running evals cheap.
+
+## Three-minute demo
+
+1. **Homeowner.** Submit "Vent, no coin": red box, "retake needed", with guidance. Submit "Vent with quarter (retake)": green box, a 2.35 mm opening with its 95% band inside the 1/16–1/8 in. limits, and the premium ticks down by the illustrative 6%.
+2. **Near the limit.** Submit "1/8 in. mesh at the limit": the band crosses 3.18 mm, so the photo can't settle it. It goes to an underwriter.
+3. **Underwriter queue.** The triage agent has already summarised it over MCP with a token scoped to that one referral. It can read and write triage but cannot decide. The underwriter decides; a stale second click gets a 409.
+4. **Skills and releases.** 1.1.0 is cheaper and refers less, but the gate blocks it: 12 false passes on the held-out set, each shown as a photo. Pressing Promote is refused, and the refusal is audited. 1.1.0 runs in shadow instead.
+5. **Operations.** Shadow disagreements on live traffic, MCP denials from `python -m firebreak redteam`, the audit log, and the human-decision export (the start of a preference dataset).
+
+## CLI
+
+```powershell
+.venv\Scripts\python -m firebreak validate vent_verification@1.1.0
+```
+
+```powershell
+.venv\Scripts\python -m firebreak compare vent_verification --candidate 1.1.0
+```
+
+The other commands are `eval`, `promote [--shadow]`, `rollback`, `mode`, `registry`, `redteam`, `seed` and `token`. `compare` exits 1 when the gate blocks, so it can run in CI.
+
+## Map
+
+| Piece | File |
+|---|---|
+| Skill contracts, hashes, validation | [firebreak/contracts.py](firebreak/contracts.py), [skills/](skills/) |
+| Policy engine, tokens, autonomy modes | [firebreak/policy.py](firebreak/policy.py) |
+| Runtime: timeouts, tool allow-list, safe fallbacks, decision records | [firebreak/runtime.py](firebreak/runtime.py) |
+| Registry: promote, shadow, rollback | [firebreak/registry.py](firebreak/registry.py) |
+| Workflow state machine | [firebreak/workflow.py](firebreak/workflow.py) |
+| Shared services for REST and MCP | [firebreak/services.py](firebreak/services.py), [firebreak/api.py](firebreak/api.py), [firebreak/mcp_server.py](firebreak/mcp_server.py) |
+| Vent skill: vision, coin scale, FFT pitch, profile fit | [firebreak/skills/vent/](firebreak/skills/vent/) |
+| Triage agent over MCP | [firebreak/skills/triage.py](firebreak/skills/triage.py) |
+| Synthetic data, evals, gate | [firebreak/evals/](firebreak/evals/) |
+| Tests | [tests/test_platform.py](tests/test_platform.py) |
+| UI | [web/app/](web/app/) |
+
+## What this does not show yet
+
+- The vision model on real photos. Live Claude vision is wired in but has not been run here, and every eval so far used the oracle. Next: about 50 real phone photos of vents, with a quarter, of known mesh.
+- Whether a product is listed or what it's made of. A photo measures the opening; it can't prove that. Nominal 1/8 in. mesh sits at the limit, so it will be referred, and a label or receipt should settle it.
+- Defensible space and eaves. They have their own skills, contracts and gates, on the same runtime.

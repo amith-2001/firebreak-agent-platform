@@ -1,0 +1,15 @@
+skill: vent_verification
+owner: underwriting-risk
+dataset: vents_locked_v1
+gates:
+  max_false_pass_cases: 0           # a non-compliant or unproven vent marked verified
+  max_false_pass_rate_upper95: 0.08 # Clopper-Pearson upper bound over non-compliant cases
+  max_new_false_pass_vs_production: 0
+  max_wrongful_fail_cases: 1        # compliant vent told to remediate
+  min_accuracy_lower95: 0.80        # house-bootstrap lower bound
+  max_referral_rate: 0.25           # stops the gate being won by referring everything
+  max_p95_latency_ms: 20000
+  max_cost_per_check_usd: 0.06
+  max_permission_violations: 0
+  max_fallback_rate: 0.02
+notes: Gates belong to risk, not to the version under test, so a candidate cannot loosen its own bar.

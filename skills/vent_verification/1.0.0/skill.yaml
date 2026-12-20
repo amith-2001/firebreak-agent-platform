@@ -1,0 +1,32 @@
+name: vent_verification
+version: 1.0.0
+owner: mitigation-verification
+description: Verifies that a vent is covered with ember-resistant mesh (openings 1/16 to 1/8 inch) from one photo with a coin for scale.
+entrypoint: firebreak.skills.vent.skill:run
+io:
+  input: vent_evidence.v1
+  output: verification_verdict.v1
+model:
+  provider: anthropic
+  id: claude-opus-5-5
+  effort: medium
+  max_tokens: 4000
+  fallbacks: default
+prompt: prompt.md
+policy:
+  aperture_min_mm: 1.5875
+  aperture_max_mm: 3.175
+  boundary_mode: refer          # refer when the uncertainty band crosses a limit
+  band_z: 2.0
+  max_band_width_mm: 0.9
+  max_blur_ratio: 0.35          # fitted blur sigma / wire width
+  max_blur_px: 2.0              # fitted blur sigma, pixels
+  min_period_px: 9
+  min_snr: 12
+  require_scale_reference: true
+  refuse_oblique: true
+permissions:
+  tools: [vision.detect_vent, measure.mesh_aperture]
+timeout_s: 120
+eval_dataset: vents_locked_v1
+notes: Baseline. Decides only when the whole 2-sigma band is inside or outside the limits.

@@ -1,0 +1,21 @@
+name: underwriting_triage
+version: 1.0.0
+owner: underwriting-platform
+description: Summarises a referred check for the underwriter and recommends an action. Reads and writes only through the underwriting MCP server with a task-scoped token; cannot decide referrals.
+entrypoint: firebreak.skills.triage:run
+io:
+  input: triage_input.v1
+  output: triage_output.v1
+model:
+  provider: anthropic
+  id: claude-opus-5-5
+  effort: low
+  max_tokens: 4000
+  fallbacks: default
+prompt: prompt.md
+policy: {}
+permissions:
+  tools: [underwriting.get_referral, underwriting.get_evidence, underwriting.submit_triage]
+timeout_s: 120
+eval_dataset: triage_cases_v0
+notes: The underwriter decides. referral:decide is deliberately absent from both the allow list and the agent token.

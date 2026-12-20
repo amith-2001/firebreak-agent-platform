@@ -1,0 +1,7 @@
+{
+  "dataset": "vents_dev_v1",
+  "manifest_sha": "881c448a5446ffc6446b8326f9cef83a77315b531297465da9368d17e29709e0",
+  "n_cases": 75,
+  "locked_at": 1797748299.5607285,
+  "generator": "firebreak.evals.synth v1"
+}

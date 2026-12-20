@@ -1,0 +1,36 @@
+name: vent_verification
+version: 1.1.0
+owner: mitigation-verification
+description: Verifies that a vent is covered with ember-resistant mesh (openings 1/16 to 1/8 inch) from one photo with a coin for scale.
+entrypoint: firebreak.skills.vent.skill:run
+io:
+  input: vent_evidence.v1
+  output: verification_verdict.v1
+model:
+  provider: anthropic
+  id: claude-sonnet-5-5
+  effort: medium
+  max_tokens: 4000
+  fallbacks: default
+prompt: prompt.md
+policy:
+  aperture_min_mm: 1.5875
+  aperture_max_mm: 3.175
+  boundary_mode: point_estimate   # decide on the central estimate
+  band_z: 2.0
+  max_band_width_mm: 0.9
+  max_blur_ratio: 1.5             # accept blurrier photos
+  max_blur_px: 99
+  min_period_px: 7
+  min_snr: 12
+  require_scale_reference: false  # assume a typical close-up scale when there is no coin
+  assumed_px_per_mm: 10.0
+  refuse_oblique: true
+permissions:
+  tools: [vision.detect_vent, measure.mesh_aperture]
+timeout_s: 120
+eval_dataset: vents_locked_v1
+notes: >
+  DELIBERATELY LENIENT candidate for the release-gate demo. It cuts retakes and referrals
+  (no coin needed, blurrier photos accepted, no uncertainty band) and runs on a cheaper model.
+  The gate is expected to block it.

@@ -1,0 +1,17 @@
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Local state: database, signing secret, uploaded photos, vision cache
+var/
+
+# Generated eval runs and gate reports (re-create with `python -m firebreak compare ...`)
+runs/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
