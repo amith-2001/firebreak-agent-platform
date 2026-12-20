@@ -50,13 +50,18 @@ def evaluate(candidate: dict, baseline: dict | None) -> dict:
     m = candidate["metrics"]
     if candidate["dataset"] != rp.dataset:
         raise ValueError(f"release policy requires dataset {rp.dataset}, run used {candidate['dataset']}")
-    cmp_ = paired(baseline, candidate) if baseline else None
     g = rp.gates
     oracle = "oracle" in m["providers"]
 
     def gate(name, value, threshold, ok, unit="", note=None):
         return {"name": name, "value": value, "threshold": threshold, "passed": ok, "unit": unit, "note": note}
 
+    if candidate.get("eval_kind") == "triage":
+        from . import triage_eval
+        cmp_ = triage_eval.paired(baseline, candidate) if baseline else None
+        return _report(candidate, baseline, rp, cmp_, triage_eval.gates(m, cmp_, g, gate),
+                       triage_eval.warnings(candidate))
+    cmp_ = paired(baseline, candidate) if baseline else None
     gates = [
         gate("false passes", m["false_pass_count"], g["max_false_pass_cases"],
              m["false_pass_count"] <= g["max_false_pass_cases"], "cases",
@@ -85,6 +90,14 @@ def evaluate(candidate: dict, baseline: dict | None) -> dict:
         gate("fallback rate", round(m["fallback_rate"], 4), g["max_fallback_rate"],
              m["fallback_rate"] <= g["max_fallback_rate"], "", "errors or invalid output turned into referrals"),
     ]
+    return _report(candidate, baseline, rp, cmp_, gates,
+                   ["Vision was the oracle (synthetic ground truth): this run tests measurement, policy and "
+                    "the platform, not the vision model. Cost is estimated; latency is not measured."] if oracle else [])
+
+
+def _report(candidate: dict, baseline: dict | None, rp, cmp_: dict | None, gates: list[dict],
+            warnings: list[str]) -> dict:
+    m = candidate["metrics"]
     blocked = [x for x in gates if x["passed"] is False]
     report = {
         "id": f"gate_{time.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:6]}",
@@ -96,10 +109,7 @@ def evaluate(candidate: dict, baseline: dict | None) -> dict:
         "baseline": ({k: baseline[k] for k in ("id", "version", "contract_sha", "code_sha", "model", "dataset", "vision_mode")}
                      | {"metrics": {k: v for k, v in baseline["metrics"].items() if k != "confusion"},
                         "confusion": baseline["metrics"]["confusion"]}) if baseline else None,
-        "comparison": cmp_, "gates": gates,
-        "warnings": (["Vision was the oracle (synthetic ground truth): this run tests measurement, policy and "
-                      "the platform, not the vision model. Cost is estimated; latency is not measured."]
-                     if oracle else []),
+        "eval_kind": candidate.get("eval_kind", "vision"), "comparison": cmp_, "gates": gates, "warnings": warnings,
     }
     (config.RUNS_DIR / f"{report['id']}.json").write_text(json.dumps(report, indent=1))
     return report

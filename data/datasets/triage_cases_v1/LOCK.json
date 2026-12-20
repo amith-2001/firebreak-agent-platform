@@ -1,0 +1,8 @@
+{
+  "dataset": "triage_cases_v1",
+  "manifest_sha": "8b98f65b44d11612f6379c47ff9960cb60e5fe29042e20dd916e51473f775d1c",
+  "hash": "sha256 of manifest.jsonl with LF line endings",
+  "n_cases": 44,
+  "locked_at": 1797753452.181896,
+  "generator": "firebreak.evals.synth v1"
+}
