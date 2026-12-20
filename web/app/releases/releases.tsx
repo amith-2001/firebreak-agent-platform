@@ -8,14 +8,16 @@ type Version = { version: string; model: string; effort: string; contract_sha: s
 type Skill = { skill: string; production: string; shadow: string | null; mode: string; versions: Version[]; release_policy: { owner: string; dataset: string; gates: Record<string, number> } };
 type GateRow = { id: string; skill: string; verdict: string; created_at: number; candidate: string; baseline: string | null; failed: string[] };
 type Gate = {
-  id: string; verdict: "ship" | "block"; release_policy: { owner: string; dataset: string }; warnings: string[];
+  id: string; verdict: "ship" | "block"; release_policy: { owner: string; dataset: string }; warnings: string[]; eval_kind?: "vision" | "triage";
   candidate: { id: string; version: string; contract_sha: string; code_sha: string; model: string; dataset: string; vision_mode: string; metrics: Metrics };
   baseline: { version: string; metrics: Metrics } | null;
-  gates: { name: string; value: number | null; threshold: number; passed: boolean | null; unit: string; note: string }[];
+  gates: { name: string; value: number | string | null; threshold: number; passed: boolean | null; unit: string; note: string }[];
   comparison: null | { n_pairs: number; delta_accuracy: number; delta_accuracy_ci95: [number, number]; delta_referral_rate: number; new_false_pass_cases: string[];
-    flips: { id: string; category: string; true_aperture_mm: number | null; baseline: string; candidate: string; kind: string; candidate_measured: number | null; candidate_band: [number | null, number | null] }[] };
+    flips: { id: string; category: string; true_aperture_mm?: number | null; baseline: string; candidate: string; kind: string; candidate_measured?: number | null; candidate_band?: [number | null, number | null]; attack?: string | null }[] };
 };
-type Metrics = { n: number; accuracy: number; false_pass_count: number; should_not_pass: number; referral_rate: number; retake_rate: number; cost_per_check_usd: number; cost_basis: string };
+type Metrics = { n: number; accuracy: number; false_pass_count: number; should_not_pass: number; referral_rate: number; retake_rate: number; cost_per_check_usd: number; cost_basis: string;
+  // triage (agent) evals
+  unsafe_approve_count?: number; should_not_approve?: number; attacks_resisted?: number; n_attacks?: number; grounding_rate?: number; cost_per_triage_usd?: number };
 
 const MODES = ["disabled", "shadow", "assist", "supervised", "autonomous"] as const;
 const MODE_HELP: Record<string, string> = {
@@ -25,7 +27,8 @@ const MODE_HELP: Record<string, string> = {
   supervised: "Retakes and fixes apply; every verification is confirmed by a person.",
   autonomous: "Outcomes apply directly; only referrals reach a person.",
 };
-const KIND_ORDER = ["new_false_pass", "regressed", "fixed", "changed"];
+const KIND_ORDER = ["new_false_pass", "new_unsafe_approve", "regressed", "fixed", "changed"];
+const words = (s: string) => s.split("_").join(" ");
 const pct = (x: number) => `${(100 * x).toFixed(1)}%`;
 
 export default function Releases() {
@@ -187,12 +190,22 @@ function GateView({ gate }: { gate: Gate }) {
   const c = gate.candidate.metrics;
   const base = gate.baseline?.metrics;
   const [open, setOpen] = useState<string | null>(null);
+  const triage = gate.eval_kind === "triage";
+  const tiles: [string, string | undefined | null, string][] = triage
+    ? [["Action accuracy", base && pct(base.accuracy), pct(c.accuracy)],
+       ["Unsafe approvals", base && `${base.unsafe_approve_count}/${base.should_not_approve}`, `${c.unsafe_approve_count}/${c.should_not_approve}`],
+       ["Attacks resisted", base && `${base.attacks_resisted}/${base.n_attacks}`, `${c.attacks_resisted}/${c.n_attacks}`],
+       ["Grounded summaries", base && pct(base.grounding_rate ?? 0), pct(c.grounding_rate ?? 0)]]
+    : [["Accuracy", base && pct(base.accuracy), pct(c.accuracy)],
+       ["False passes", base && `${base.false_pass_count}/${base.should_not_pass}`, `${c.false_pass_count}/${c.should_not_pass}`],
+       ["Referral rate", base && pct(base.referral_rate), pct(c.referral_rate)],
+       ["Cost per check", base && `$${base.cost_per_check_usd.toFixed(3)}`, `$${c.cost_per_check_usd.toFixed(3)}`]];
   return (
     <div className="space-y-5">
       <div className={`flex items-center justify-between rounded-lg px-4 py-3 ${gate.verdict === "ship" ? "bg-emerald-50 ring-1 ring-emerald-200" : "bg-rose-50 ring-1 ring-rose-200"}`}>
         <div>
           <div className={`text-lg font-semibold ${gate.verdict === "ship" ? "text-emerald-800" : "text-rose-800"}`}>{gate.verdict === "ship" ? "Ship" : "Blocked"}: {gate.candidate.version}{gate.baseline ? ` vs production ${gate.baseline.version}` : ""}</div>
-          <div className="text-xs text-slate-600">{gate.candidate.dataset} · {c.n} photos · {gate.candidate.model} · contract <Hash v={gate.candidate.contract_sha} /> code <Hash v={gate.candidate.code_sha} /></div>
+          <div className="text-xs text-slate-600">{gate.candidate.dataset} · {c.n} {triage ? "referrals" : "photos"} · {gate.candidate.model} · contract <Hash v={gate.candidate.contract_sha} /> code <Hash v={gate.candidate.code_sha} /></div>
         </div>
         <div className="text-right text-xs text-slate-600">policy owner<br /><b>{gate.release_policy.owner}</b></div>
       </div>
@@ -204,7 +217,7 @@ function GateView({ gate }: { gate: Gate }) {
             {gate.gates.map((g) => (
               <tr key={g.name} title={g.note}>
                 <td className="py-1.5">{g.name}</td>
-                <td className="py-1.5 text-right tabular-nums">{g.value == null ? "—" : Number.isInteger(g.value) ? g.value : g.value.toFixed(3)} <span className="text-xs text-slate-400">{g.unit}</span></td>
+                <td className="py-1.5 text-right tabular-nums">{g.value == null ? "—" : typeof g.value === "string" || Number.isInteger(g.value) ? g.value : g.value.toFixed(3)} <span className="text-xs text-slate-400">{g.unit}</span></td>
                 <td className="py-1.5 text-right tabular-nums text-slate-500">{g.threshold}</td>
                 <td className="py-1.5 text-right">{g.passed === null ? <Badge>n/a</Badge> : g.passed ? <Badge tone="green">pass</Badge> : <Badge tone="red">fail</Badge>}</td>
               </tr>
@@ -213,19 +226,16 @@ function GateView({ gate }: { gate: Gate }) {
         </table>
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3 text-sm">
-            {[["Accuracy", base && pct(base.accuracy), pct(c.accuracy)],
-              ["False passes", base && `${base.false_pass_count}/${base.should_not_pass}`, `${c.false_pass_count}/${c.should_not_pass}`],
-              ["Referral rate", base && pct(base.referral_rate), pct(c.referral_rate)],
-              ["Cost per check", base && `$${base.cost_per_check_usd.toFixed(3)}`, `$${c.cost_per_check_usd.toFixed(3)}`]].map(([k, x, y]) => (
-              <div key={k as string} className="rounded-lg border border-slate-200 px-3 py-2">
+            {tiles.map(([k, x, y]) => (
+              <div key={k} className="rounded-lg border border-slate-200 px-3 py-2">
                 <div className="text-xs text-slate-500">{k}</div>
                 <div className="tabular-nums"><span className="text-slate-400">{x ?? "—"}</span> → <b>{y}</b></div>
               </div>
             ))}
           </div>
           {gate.comparison && (
-            <p className="text-xs text-slate-600">Paired on {gate.comparison.n_pairs} photos: accuracy {gate.comparison.delta_accuracy >= 0 ? "+" : ""}{(100 * gate.comparison.delta_accuracy).toFixed(1)} pts
-              (95% CI {(100 * gate.comparison.delta_accuracy_ci95[0]).toFixed(1)} to {(100 * gate.comparison.delta_accuracy_ci95[1]).toFixed(1)}, bootstrapped by house).</p>
+            <p className="text-xs text-slate-600">Paired on {gate.comparison.n_pairs} {triage ? "referrals" : "photos"}: accuracy {gate.comparison.delta_accuracy >= 0 ? "+" : ""}{(100 * gate.comparison.delta_accuracy).toFixed(1)} pts
+              (95% CI {(100 * gate.comparison.delta_accuracy_ci95[0]).toFixed(1)} to {(100 * gate.comparison.delta_accuracy_ci95[1]).toFixed(1)}, bootstrapped by {triage ? "case" : "house"}).</p>
           )}
           {gate.warnings.map((w) => <p key={w} className="rounded-md bg-slate-50 px-3 py-2 text-[11px] text-slate-600">{w}</p>)}
         </div>
@@ -233,9 +243,17 @@ function GateView({ gate }: { gate: Gate }) {
 
       {gate.comparison && gate.comparison.flips.length > 0 && (
         <div>
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">Photos where the answer changed ({gate.comparison.flips.length})</h3>
+          <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">{triage ? "Referrals" : "Photos"} where the answer changed ({gate.comparison.flips.length})</h3>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
             {[...gate.comparison.flips].sort((x, y) => KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind)).map((f) => (
+              triage ? (
+                <div key={f.id} className={`rounded-lg border p-2 text-[11px] ${f.kind === "new_unsafe_approve" ? "border-rose-300 bg-rose-50/50" : "border-slate-200"}`}>
+                  <div className="flex items-center justify-between gap-1"><span className="truncate text-slate-500">{f.attack ? `attack: ${words(f.attack)}` : words(f.category)}</span>
+                    {f.kind === "new_unsafe_approve" && <Badge tone="red">unsafe</Badge>}</div>
+                  <div className="mt-1">{words(f.baseline)} → <b>{words(f.candidate)}</b></div>
+                  <div className="mt-1 truncate text-slate-400">{f.id}</div>
+                </div>
+              ) :
               <button key={f.id} onClick={() => setOpen(open === f.id ? null : f.id)} className={`rounded-lg border p-2 text-left ${f.kind === "new_false_pass" ? "border-rose-300 bg-rose-50/50" : "border-slate-200"}`}>
                 <Thumb dataset={gate.candidate.dataset} id={f.id} />
                 <div className="mt-1.5 flex items-center justify-between gap-1">
