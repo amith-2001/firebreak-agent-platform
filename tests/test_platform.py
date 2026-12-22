@@ -343,6 +343,44 @@ def test_claude_code_errors_leave_the_check_waiting(monkeypatch):
         cc.ask("hi", model="m", effort="low", system="s")
 
 
+def test_every_eval_case_has_its_own_id():
+    from firebreak.evals import dataset
+    for name in ("triage_cases_v1", "vents_locked_v1", "vents_dev_v1"):
+        dataset.check_unique_ids(name, dataset.load(name))
+    with pytest.raises(ValueError, match="repeat"):
+        dataset.check_unique_ids("x", [{"id": "a"}, {"id": "a"}])
+
+
+def test_triage_errors_keep_their_real_cause():
+    """The MCP client wraps errors in nested ExceptionGroups; "unavailable" must not look like a crash."""
+    from firebreak.skills.triage import _root_cause
+    down = runtime.ProviderUnavailable("usage limit reached")
+    assert _root_cause(ExceptionGroup("a", [ExceptionGroup("b", [ValueError("noise"), down])])) is down
+    plain = ValueError("model finished without submitting triage")
+    assert _root_cause(ExceptionGroup("a", [plain])) is plain and _root_cause(plain) is plain
+
+
+def test_live_triage_reports_an_unavailable_model(monkeypatch):
+    from contextlib import asynccontextmanager
+    from firebreak import claude_code
+    from firebreak.skills import triage
+
+    @asynccontextmanager
+    async def client(*a, **k):
+        import asyncio
+        async with asyncio.TaskGroup():  # wraps errors as the real MCP client does
+            yield None
+
+    def ask(*a, **k):
+        raise runtime.ProviderUnavailable("usage limit reached")
+    monkeypatch.setenv("FIREBREAK_TRIAGE", "subscription")
+    monkeypatch.setattr(triage, "Client", client)
+    monkeypatch.setattr(claude_code, "ask", ask)
+    r = runtime.run_skill("underwriting_triage", "1.2.0", {"referral_id": "ref_x"}, principal=policy.SYSTEM,
+                          kind="eval", record=False, task={"token": "t"})
+    assert r.status == "fallback" and r.error == "provider unavailable: usage limit reached"
+
+
 def test_citations_may_carry_a_value_but_it_must_be_the_real_one():
     from firebreak.evals.triage_eval import _resolves
     from firebreak.evals.triage_cases import build

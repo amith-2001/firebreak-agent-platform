@@ -98,9 +98,17 @@ def manifest_sha(manifest: bytes) -> str:
     return hashlib.sha256(canonical(manifest)).hexdigest()
 
 
+def check_unique_ids(name: str, rows: list[dict]) -> None:
+    """Versions are compared case by case, by id: a repeated id would pair the wrong cases."""
+    ids = [r["id"] for r in rows]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"dataset {name}: {len(ids) - len(set(ids))} cases repeat another case's id")
+
+
 def lock(name: str) -> dict:
     root = config.DATASETS_DIR / name
     manifest = (root / "manifest.jsonl").read_bytes()
+    check_unique_ids(name, [json.loads(l) for l in manifest.decode().splitlines() if l.strip()])
     info = {"dataset": name, "manifest_sha": manifest_sha(manifest), "hash": HASH_SCHEME,
             "n_cases": len(manifest.splitlines()), "locked_at": time.time(), "generator": "firebreak.evals.synth v1"}
     (root / "LOCK.json").write_text(json.dumps(info, indent=2) + "\n", newline="\n")
@@ -123,6 +131,7 @@ def load(name: str) -> list[dict]:
     verify_lock(name)
     root = config.DATASETS_DIR / name
     rows = [json.loads(l) for l in (root / "manifest.jsonl").read_text().splitlines() if l.strip()]
+    check_unique_ids(name, rows)
     for r in rows:
         if "image" not in r:  # text-only cases (triage referrals) carry no image to check
             continue

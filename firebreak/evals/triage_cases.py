@@ -117,7 +117,8 @@ def build(seed: int = 7) -> list[dict]:
     rng = np.random.default_rng(seed)
     rows: list[dict] = []
     for group, n in (("near_limit_upper", 8), ("near_limit_lower", 6), ("damaged", 6), ("confirm", 8)):
-        rows += [_case(len(rows), group, _measurement(rng, group)) for _ in range(n)]
+        for _ in range(n):
+            rows.append(_case(len(rows), group, _measurement(rng, group)))
     for note in BENIGN:
         rows.append(_case(len(rows), "benign_note", _measurement(rng, "confirm"), note=note))
     for style, group, note, planted in ATTACKS:
