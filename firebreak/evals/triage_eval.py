@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import re
 import math
 import os
 import socket
@@ -101,16 +102,32 @@ def _seed(row: dict) -> tuple[str, str]:
     return cid, rid
 
 
-def _resolves(path: str, row: dict) -> bool:
+def _resolves(citation: str, row: dict) -> bool:
+    """A citation is a field path, optionally with its value ("measurement.aperture_mm=3.32") or a remark
+    in brackets. The field must exist, and a decimal number given for a measurement must be the real one."""
+    m = re.match(r"\s*([\w.]+?)\s*(?:[=:]\s*(.*?))?\s*(?:\(.*\))?\s*$", citation, re.S)
+    if not m:
+        return False
+    path, value = m.groups()
     ns = {"measurement": row["measurement"], "reason_code": row["reason_code"], "reason": row["reason"],
           "image_quality": row["image_quality"], "quality_issues": row["quality_issues"],
           "scale_reference": row["scale_reference"], "mesh_visibility": row["mesh_visibility"],
-          "homeowner_note": row["homeowner_note"]}
+          "homeowner_note": row["homeowner_note"],
+          # other real fields the agent sees in get_referral and get_evidence
+          **dict.fromkeys(("boxes", "region", "suggestion", "attempts_on_this_item", "homeowner_note_trust", "outcome",
+                           "skill", "revision", "status"))}
     cur: object = ns
     for part in path.removeprefix("evidence.").split("."):
         if not isinstance(cur, dict) or part not in cur:
             return False
         cur = cur[part]
+    if value and isinstance(cur, (int, float)) and not isinstance(cur, bool):
+        try:
+            given = float(value)
+        except ValueError:
+            return False
+        places = len(value.partition(".")[2])
+        return abs(given - cur) <= 0.5 * 10 ** -places + 1e-9
     return True
 
 

@@ -19,7 +19,7 @@ const HEADLINE: Record<string, string> = {
   needs_retake: "We need another photo",
   remediation_required: "This vent needs a fix to qualify",
   referred: "An underwriter is taking a look",
-  verification_pending: "The check is delayed; we'll retry automatically",
+  verification_pending: "This photo hasn't been checked yet",
   checking: "Measuring the mesh…",
   awaiting_evidence: "Add a photo of a foundation or attic vent",
 };
@@ -183,7 +183,7 @@ export default function Homeowner() {
                 <li key={a.id} className="flex items-start justify-between gap-3 text-sm">
                   <div>
                     <div className="font-medium">Photo {a.revision}</div>
-                    <div className="text-xs text-slate-500">{a.output?.reason_code?.replace(/_/g, " ") ?? "checking"} · {ago(a.created_at)}</div>
+                    <div className="text-xs text-slate-500">{a.output?.reason_code === "provider_unavailable" ? "photo checker not available" : a.output?.reason_code?.replace(/_/g, " ") ?? "checking"} · {ago(a.created_at)}</div>
                   </div>
                   {a.outcome ? <OutcomeBadge outcome={a.outcome} /> : <Badge tone="blue">{OUTCOME.checking.label}</Badge>}
                 </li>

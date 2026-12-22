@@ -88,6 +88,22 @@ async def _claude(client: Client, inputs: TriageInput, ctx: SkillContext, allowe
         raise
 
 
+async def _subscription(inputs: TriageInput, ctx: SkillContext, allowed: set[str], token: str) -> None:
+    """The same agent, run by the local Claude Code under its owner's login. It gets the same
+    task-scoped token and only the contract's tools; the MCP server still checks every call."""
+    import asyncio
+    from .. import claude_code
+    spec = ctx.skill.contract.model
+    r = await asyncio.to_thread(
+        claude_code.ask, f"Triage referral {inputs.referral_id}.", model=spec.id, effort=spec.effort,
+        system=ctx.skill.prompt_text or SYSTEM,
+        mcp={"underwriting": {"type": "http", "url": policy.MCP_RESOURCE,
+                              "headers": {"Authorization": "Bearer ${FIREBREAK_AGENT_TOKEN}"}}},
+        allowed_tools=[f"mcp__underwriting__{t.split('.', 1)[1]}" for t in sorted(allowed)],
+        env={"FIREBREAK_AGENT_TOKEN": token})  # by environment, so it never shows in the process list
+    ctx.add_usage(r.model, r.input_tokens, r.output_tokens, "plan")
+
+
 async def run(inputs: TriageInput, ctx: SkillContext) -> dict:
     token = ctx.task.get("token")
     if not token:
@@ -99,13 +115,17 @@ async def run(inputs: TriageInput, ctx: SkillContext) -> dict:
                 ctx.use_tool(f"underwriting.{tool}")
                 return _text(await client.call_tool(tool, args))
 
-            if config.triage_mode() == "claude":
-                await _claude(client, inputs, ctx, allowed)
+            mode = config.triage_mode()
+            if mode in ("claude", "subscription"):
+                if mode == "claude":
+                    await _claude(client, inputs, ctx, allowed)
+                else:
+                    await _subscription(inputs, ctx, allowed, token)
                 ref = await call("get_referral", {"referral_id": inputs.referral_id})
                 if not ref.get("triage"):
                     raise ValueError("model finished without submitting triage")
                 t = ref["triage"]
-                provider = "claude"
+                provider = mode
             else:
                 ref = await call("get_referral", {"referral_id": inputs.referral_id})
                 ev = await call("get_evidence", {"referral_id": inputs.referral_id})

@@ -184,6 +184,8 @@ def cmd_serve(a):
     env = dict(os.environ)
     mcp = subprocess.Popen([sys.executable, "-m", "firebreak.mcp_server"], env=env)
     print(f"MCP server pid {mcp.pid} on 8766; API on 8765 (vision={config.vision_mode()}, triage={config.triage_mode()})")
+    if "subscription" in (config.vision_mode(), config.triage_mode()):
+        print("Using this computer's Claude Code login. Personal, local use only: for anyone else, use an API key.")
     if "claude" in (config.vision_mode(), config.triage_mode()) or config.vision_mode() == "cached":
         print("Claude credentials: " + ("ANTHROPIC_API_KEY found (environment or .env)" if config.claude_key_in_env()
               else "no key in environment or .env; using `ant auth login` if you signed in, otherwise checks will "

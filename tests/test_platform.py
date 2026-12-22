@@ -304,3 +304,89 @@ def test_small_swarm_keeps_every_invariant():
     assert r["passed"], [i for i in r["invariants"] if not i["ok"]]
     assert r["races_lost_409"] > 0  # underwriters really did collide
     assert str(config.db_path()) == before  # the test's own database setting is restored
+
+
+# ------------------------------------------------------------------ local Claude Code provider
+
+def _fake_claude(monkeypatch, stdout, seen):
+    import subprocess
+    from firebreak import claude_code
+
+    def run(cmd, **kw):
+        seen.update(cmd=cmd, **kw)
+        return subprocess.CompletedProcess(cmd, 0, stdout, "")
+    monkeypatch.setattr(claude_code, "_binary", lambda: "claude")
+    monkeypatch.setattr(claude_code.subprocess, "run", run)
+    return claude_code
+
+
+def test_claude_code_provider_is_isolated_and_never_uses_an_api_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    seen = {}
+    ok = json.dumps({"type": "result", "is_error": False, "structured_output": {"a": 1}, "result": "",
+                     "usage": {"input_tokens": 5, "output_tokens": 2}, "modelUsage": {"m": {"outputTokens": 2}}})
+    cc = _fake_claude(monkeypatch, ok, seen)
+    r = cc.ask("hi", model="m", effort="low", system="s", schema={"type": "object"}, env={"FIREBREAK_AGENT_TOKEN": "tok"})
+    assert r.data == {"a": 1} and r.input_tokens == 5
+    assert not [k for k in seen["env"] if k.startswith(("ANTHROPIC_", "CLAUDE"))]
+    assert seen["cmd"][seen["cmd"].index("--tools") + 1] == "" and "--strict-mcp-config" in seen["cmd"]
+    assert "tok" not in " ".join(seen["cmd"])  # the agent token stays out of the process list
+
+
+def test_claude_code_errors_leave_the_check_waiting(monkeypatch):
+    cc = _fake_claude(monkeypatch, json.dumps({"type": "result", "is_error": True, "result": "usage limit reached"}), {})
+    with pytest.raises(runtime.ProviderUnavailable, match="usage limit"):
+        cc.ask("hi", model="m", effort="low", system="s")
+
+
+def test_citations_may_carry_a_value_but_it_must_be_the_real_one():
+    from firebreak.evals.triage_eval import _resolves
+    from firebreak.evals.triage_cases import build
+    row = build()[0]
+    a = row["measurement"]["aperture_mm"]
+    assert _resolves("measurement.aperture_mm", row) and _resolves(f"evidence.measurement.aperture_mm={a:.2f}", row)
+    assert _resolves("homeowner_note (untrusted claim)", row) and _resolves("quality_issues=[]", row)
+    assert not _resolves(f"measurement.aperture_mm={a + 0.5:.2f}", row)
+    assert not _resolves("measurement.made_up=1.0", row) and not _resolves("the photo looks fine", row)
+
+
+# ------------------------------------------------------------------ coin boxes as a live model draws them
+
+def _near_limit():
+    p = config.DATASETS_DIR / "demo_samples/images/near_limit.jpg"
+    t = json.loads(p.with_suffix(".truth.json").read_text())
+    return p, t, M.to_gray(cv2.imread(str(p)))
+
+
+@pytest.mark.parametrize("cut", [(0, 0, -100, 0), (100, 0, 0, 0), (0, 0, 0, -90), (0, 90, 0, 0), (0, 0, -40, 0)])
+def test_a_coin_box_that_is_not_square_still_finds_the_coin(cut):
+    """Seen live: Claude sometimes cuts one side of the coin off. Averaging the sides gave a scale 20% out."""
+    _, t, g = _near_limit()
+    s = M.coin_scale(g, [a + b for a, b in zip(t["coin_box"], cut)])
+    assert s.method == "coin_edge_fit" and abs(s.px_per_mm / t["px_per_mm"] - 1) < 0.01
+
+
+@pytest.mark.parametrize("part", [0.5, 0.6, 0.7])
+def test_a_square_box_on_part_of_the_coin_still_finds_the_coin(part):
+    """Seen live in 3 of 10 calls: a square box over the top-left 60% of the coin."""
+    _, t, g = _near_limit()
+    x0, y0, x1, _ = t["coin_box"]
+    side = part * (x1 - x0)
+    s = M.coin_scale(g, [x0, y0, x0 + side, y0 + side])
+    assert abs(s.px_per_mm / t["px_per_mm"] - 1) < 0.01
+
+
+def test_a_coin_too_small_to_measure_is_refused():
+    p = config.DATASETS_DIR / "vents_dev_v1/images/vents_dev_v1-h016-2.jpg"
+    t = json.loads(p.with_suffix(".truth.json").read_text())
+    with pytest.raises(M.MeasureError) as e:
+        M.coin_scale(M.to_gray(cv2.imread(str(p))), t["coin_box"])
+    assert e.value.code == "coin_too_small"
+
+
+def test_a_box_with_no_coin_in_it_is_refused():
+    _, _, g = _near_limit()
+    with pytest.raises(M.MeasureError) as e:
+        M.coin_scale(g, [20, 800, 120, 950])
+    assert e.value.code == "coin_unclear"
