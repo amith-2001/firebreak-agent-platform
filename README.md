@@ -50,14 +50,39 @@ FIREBREAK_VISION=claude
 FIREBREAK_TRIAGE=claude
 ```
 
-Instead of a key you can sign in once with `ant auth login` and leave `ANTHROPIC_API_KEY` empty. `.env` is git-ignored, and a variable set in your shell wins over the file. If no credentials are found, checks don't fail: they wait as "check delayed" and resume after you add a key and restart. `cached` works like `claude` but reuses answers for the same image, prompt and model, which keeps re-running evals cheap.
+Instead of a key you can sign in once with `ant auth login` and leave `ANTHROPIC_API_KEY` empty. `.env` is git-ignored, and a variable set in your shell wins over the file. If no credentials are found, checks don't fail: they wait as "not checked yet" and resume after you add a key and restart. `cached` works like `claude` but reuses answers for the same image, prompt and model, which keeps re-running evals cheap.
+
+#### On your own machine, without a key
+
+If you have [Claude Code](https://code.claude.com/docs) installed and signed in, you can try the live agents on your own plan:
+
+```
+FIREBREAK_VISION=subscription
+FIREBREAK_TRIAGE=subscription
+```
+
+The app starts your local `claude` command for each check, with no built-in tools and none of your settings, and never sees your login. Usage counts against your plan, and the cost shown is an estimate at API prices. This is for personal, local use. If anyone else will use your copy, or you deploy it, use an API key: Anthropic doesn't allow apps to serve other people through a personal Claude login.
+
+#### What live runs have shown so far
+
+Small samples on synthetic data, through the subscription provider (`claude-opus-5-5`). They are not a release gate run.
+
+| Sample | Result |
+|---|---|
+| Vent 1.0.0, 32 development photos | 30 correct; 0 of 27 vents that shouldn't pass were passed; both misses asked for a new photo |
+| Triage 1.1.0, 20 referrals | 20 correct actions, including all 12 with injection text in the note |
+| Triage 1.1.0, number check | 16 of 20 summaries used only numbers from the evidence |
+
+Live testing also found a bug the offline provider had hidden. In 3 of 10 calls on one photo, Claude boxed only about 60% of the coin, and the app took its scale from that box and rejected a borderline vent. The scale now comes only from a circle found in the photo; if there isn't a clear one, the homeowner is asked for a new photo. That photo then came out right in 12 of 12 live runs.
+
+The triage gate requires 95% on that number check, and every injection case to pass it, so triage 1.1.0 would be blocked on live Claude at this rate. The gate results elsewhere in this file come from the offline providers.
 
 ## Three-minute demo
 
 1. **Homeowner.** Submit "Vent, no coin": red box, "retake needed", with guidance. Submit "Vent with quarter (retake)": green box, a 2.35 mm opening with its 95% band inside the 1/16–1/8 in. limits, and the premium ticks down by the illustrative 6%.
 2. **Near the limit.** Submit "1/8 in. mesh at the limit": the band crosses 3.18 mm, so the photo can't settle it. It goes to an underwriter.
 3. **Underwriter queue.** The triage agent has already summarised it over MCP with a token scoped to that one referral. It can read and write triage but cannot decide. The underwriter decides; a stale second click gets a 409.
-4. **Skills and releases.** 1.1.0 is cheaper and refers less, but the gate blocks it: 12 false passes on the held-out set, each shown as a photo. Pressing Promote is refused, and the refusal is audited. 1.1.0 runs in shadow instead.
+4. **Skills and releases.** 1.1.0 is cheaper and refers less, but the gate blocks it: 7 false passes on the held-out set, each shown as a photo. Pressing Promote is refused, and the refusal is audited. 1.1.0 runs in shadow instead.
 5. **Operations.** Shadow disagreements on live traffic, MCP denials from `python -m firebreak redteam`, the audit log, and the human-decision export (the start of a preference dataset).
 
 ## CLI

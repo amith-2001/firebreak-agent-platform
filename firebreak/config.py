@@ -32,12 +32,12 @@ def claude_key_in_env() -> bool:
 
 
 def vision_mode() -> str:
-    """Which vision provider skills use: oracle | cached | claude."""
+    """Which vision provider skills use: oracle | cached | claude (API key) | subscription (local Claude Code)."""
     return os.environ.get("FIREBREAK_VISION", "oracle")
 
 
 def triage_mode() -> str:
-    """Which provider the triage skill uses: rules | claude."""
+    """Which provider the triage skill uses: rules | claude (API key) | subscription (local Claude Code)."""
     return os.environ.get("FIREBREAK_TRIAGE", "rules")
 
 

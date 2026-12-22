@@ -38,7 +38,7 @@ export const OUTCOME: Record<string, { label: string; tone: Tone }> = {
   needs_retake: { label: "Retake needed", tone: "red" },
   remediation_required: { label: "Needs a fix", tone: "red" },
   referred: { label: "With an underwriter", tone: "amber" },
-  verification_pending: { label: "Check delayed", tone: "gray" },
+  verification_pending: { label: "Not checked yet", tone: "gray" },
   checking: { label: "Checking…", tone: "blue" },
   awaiting_evidence: { label: "Photo needed", tone: "gray" },
   approve: { label: "Approve", tone: "green" },

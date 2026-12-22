@@ -26,12 +26,18 @@ QUARTER_MM = 24.26
 # 1-sigma error model, calibrated on synthetic vents (see firebreak/evals/calibrate.py).
 SIGMA = {
     "scale_coin_hough": 0.010,  # edge-fit floor
-    "scale_coin_box": 0.040,
+    "scale_coin_weak": 0.040,    # edge seen on fewer than half the rays
     "scale_assumed": 0.25,
     "period_rel": 0.004,
     "wire_sys_px": 0.25,    # systematic wire-width error floor (px): JPEG, weave, anti-aliasing
     "wire_blur": 0.10,      # x fitted blur sigma (px)
 }
+
+
+# Share of rays from the centre that must agree on the coin's edge.
+CLEAR_SUPPORT = 0.5
+MIN_COIN_PX = 80  # smaller than this, an edge a few pixels out moves the scale by several percent
+MIN_SUPPORT = 0.3  # accepted only where the model pointed, with a wider error
 
 
 class MeasureError(Exception):
@@ -151,45 +157,93 @@ def _ray_candidates(gray: np.ndarray, cx: float, cy: float, r: float, n_rays: in
 
 
 def coin_scale(gray: np.ndarray, box: list[float]) -> Scale:
+    """Pixels per mm from a quarter near `box`, refusing a coin too small for a pixel not to matter."""
+    scale = _search_coin(gray, box)
+    if scale.px_per_mm * QUARTER_MM < MIN_COIN_PX:
+        raise MeasureError("coin_too_small", "The coin is too small in the photo; move closer.")
+    return scale
+
+
+def _search_coin(gray: np.ndarray, box: list[float]) -> Scale:
     """Pixels per mm from a quarter inside `box` (from the vision model; may be a few % off).
 
     A local circular Hough search: for centres near the box centre, histogram the distance
     of every radial edge candidate. At the true centre the coin's edge and its raised rim
     are both sharp peaks (they are concentric); texture and straight edges are not. The
     outermost well-supported peak is the coin edge, refined by a least-squares fit.
+
+    The box only says where to look; its size is never the scale. A live model sometimes boxes
+    just part of the coin (seen: 60% of it, still square), so if no clear circle turns up there,
+    larger squares sharing a corner or the centre are searched too. No circle, no measurement.
     """
     x0, y0, x1, y1 = box
     side = ((x1 - x0) + (y1 - y0)) / 2
     H, W = gray.shape
     if x1 <= 0 or y1 <= 0 or x0 >= W or y0 >= H or side < 20:
         raise MeasureError("coin_out_of_frame", "The coin is outside the photo or too small.")
-    cx0, cy0, r0 = (x0 + x1) / 2, (y0 + y1) / 2, side / 2
+    first = _find_edge(gray, (x0 + x1) / 2, (y0 + y1) / 2, side / 2)
+    if first and first[1] >= CLEAR_SUPPORT:
+        return first[0]
+    fits = [first] if first and first[1] >= MIN_SUPPORT else []
+    long = max(x1 - x0, y1 - y0)
+    for grow in (1.0, 1.25, 1.5, 1.8, 2.1):
+        r = grow * long / 2
+        centres = {(round(cx), round(cy)) for cx in (x0 + r, x1 - r, (x0 + x1) / 2)
+                   for cy in (y0 + r, y1 - r, (y0 + y1) / 2)}
+        clear = [f for f in (_find_edge(gray, cx, cy, r) for cx, cy in sorted(centres)) if f and f[1] >= CLEAR_SUPPORT]
+        if clear:
+            return max(clear, key=lambda f: f[1])[0]
+    if not fits:
+        raise MeasureError("coin_unclear", "The coin isn't clear enough to use for scale.")
+    return fits[0][0]
+
+
+def _find_edge(gray: np.ndarray, cx: float, cy: float, r: float) -> Optional[tuple[Scale, float]]:
+    """Find the coin, then look again from the circle found: a small box can stop at the raised rim."""
+    found = _find_coin(gray, cx, cy, r)
+    if found:
+        again = _find_coin(gray, *found[0].circle)
+        if again and again[1] >= CLEAR_SUPPORT and again[0].px_per_mm > 1.03 * found[0].px_per_mm:
+            return again
+    return found
+
+
+def _find_coin(gray: np.ndarray, cx0: float, cy0: float, r0: float) -> Optional[tuple[Scale, float]]:
+    """The coin's circle near a starting guess, with the share of rays that agree on it."""
     cand, n_rays = _ray_candidates(gray, cx0, cy0, r0)
-    fallback = Scale(px_per_mm=side / QUARTER_MM, rel_sigma=SIGMA["scale_coin_box"], method="coin_box")
     if len(cand) < 30:
-        return fallback
+        return None
     xy = cand[:, 1:]
     rbins = np.arange(0.7 * r0, 1.35 * r0, 1.0)
+    n_bins = len(rbins) - 1
 
-    def score(cx, cy):
+    def histograms(cxs, cys):
+        """For each centre, how many edge candidates lie at each distance (1 px bins, lightly smoothed)."""
+        k = np.floor(np.hypot(xy[:, 0] - cxs[:, None], xy[:, 1] - cys[:, None]) - rbins[0])
+        k = np.where((k >= 0) & (k < n_bins), k, n_bins).astype(np.intp)  # the last slot is "out of range"
+        k += np.arange(len(cxs))[:, None] * (n_bins + 1)
+        h = np.bincount(k.ravel(), minlength=len(cxs) * (n_bins + 1)).reshape(len(cxs), -1)[:, :n_bins].astype(float)
+        out = h.copy()
+        out[:, 1:] += 0.5 * h[:, :-1]
+        out[:, :-1] += 0.5 * h[:, 1:]
+        return out
+
+    best = (-1.0, cx0, cy0)
+    for step, span in ((2.0, 0.15 * r0), (0.5, 3.0)):
+        d = np.arange(-span, span + 1e-9, step)
+        gx, gy = (m.ravel() for m in np.meshgrid(best[1] + d, best[2] + d, indexing="ij"))
+        h = histograms(gx, gy)
+        mid = h[:, 1:-1]
+        peaks = np.where((mid >= h[:, :-2]) & (mid >= h[:, 2:]), mid, 0.0)
         # Sum of the two sharpest circles: at the true centre the edge and the rim align together.
-        h, _ = np.histogram(np.hypot(xy[:, 0] - cx, xy[:, 1] - cy), bins=rbins)
-        h = np.convolve(h, [0.5, 1, 0.5], mode="same")
-        top = np.sort(h[1:-1][(h[1:-1] >= h[:-2]) & (h[1:-1] >= h[2:])])[-2:]
-        return float(top.sum()), h
-
-    best = (-1, cx0, cy0)
-    for step, span, c in ((2.0, 0.15 * r0, (cx0, cy0)), (0.5, 3.0, None)):
-        c = c or best[1:]
-        for dx in np.arange(-span, span + 1e-9, step):
-            for dy in np.arange(-span, span + 1e-9, step):
-                sc, _ = score(c[0] + dx, c[1] + dy)
-                if sc > best[0]:
-                    best = (sc, c[0] + dx, c[1] + dy)
+        sc = np.partition(peaks, -2, axis=1)[:, -2:].sum(axis=1)
+        i = int(np.argmax(sc))
+        if sc[i] > best[0]:
+            best = (float(sc[i]), float(gx[i]), float(gy[i]))
     _, cx, cy = best
-    _, h = score(cx, cy)
+    h = histograms(np.array([cx]), np.array([cy]))[0]
     if h.max() < 0.2 * n_rays:
-        return fallback
+        return None
     centers = 0.5 * (rbins[:-1] + rbins[1:])
     main = int(np.argmax(h))
     R = centers[main]
@@ -205,12 +259,12 @@ def coin_scale(gray: np.ndarray, box: list[float]) -> Scale:
         on = np.abs(d - R) < 1.5
         pts = xy[on]
         if len(pts) < 0.15 * n_rays:
-            return fallback
+            return None
         cx, cy, R, se = _fit_circle(pts)
     support = len(np.unique(cand[np.abs(np.hypot(xy[:, 0] - cx, xy[:, 1] - cy) - R) < 1.5, 0])) / n_rays
-    # A circle few rays agree on gets the box-level uncertainty, not the fit's.
-    rel = max(SIGMA["scale_coin_hough"], 2 * se / R) if support >= 0.5 else SIGMA["scale_coin_box"]
-    return Scale(px_per_mm=2 * R / QUARTER_MM, rel_sigma=rel, method="coin_edge_fit", circle=(cx, cy, R))
+    # A circle few rays agree on gets a wider uncertainty than the fit's own.
+    rel = max(SIGMA["scale_coin_hough"], 2 * se / R) if support >= CLEAR_SUPPORT else SIGMA["scale_coin_weak"]
+    return Scale(px_per_mm=2 * R / QUARTER_MM, rel_sigma=rel, method="coin_edge_fit", circle=(cx, cy, R)), support
 
 
 def _fold(vals: np.ndarray, xs: np.ndarray, ys: np.ndarray, fx: float, fy: float, bins: int):

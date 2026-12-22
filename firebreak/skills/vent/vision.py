@@ -160,10 +160,8 @@ def _anthropic():
     return _client
 
 
-def claude_detect(image_path: str, ctx: SkillContext) -> VisionResult:
-    import anthropic
-
-    spec = ctx.skill.contract.model
+def _prepare(image_path: str, ctx: SkillContext) -> tuple[list, tuple[int, int], tuple[int, int]]:
+    """Message content (image, prompt) plus the original and sent image sizes."""
     img = ImageOps.exif_transpose(Image.open(image_path)).convert("RGB")
     W, H = img.size
     rw, rh = resized_size(W, H)
@@ -172,15 +170,48 @@ def claude_detect(image_path: str, ctx: SkillContext) -> VisionResult:
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=90)
     prompt = (ctx.skill.prompt_text or "").replace("{width}", str(rw)).replace("{height}", str(rh))
+    return ([{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                          "data": base64.standard_b64encode(buf.getvalue()).decode()}},
+             {"type": "text", "text": prompt}], (W, H), (rw, rh))
+
+
+def _to_result(data: dict, original: tuple[int, int], sent: tuple[int, int]) -> VisionResult:
+    (W, H), (rw, rh) = original, sent
+    sx, sy = W / rw, H / rh
+
+    def scale(b):
+        if b is None:
+            return None
+        x0, x1 = sorted((min(max(b["x0"], 0), rw), min(max(b["x1"], 0), rw)))
+        y0, y1 = sorted((min(max(b["y0"], 0), rh), min(max(b["y1"], 0), rh)))
+        return [x0 * sx, y0 * sy, x1 * sx, y1 * sy]
+
+    return VisionResult(is_vent=data["is_vent"], screen_box=scale(data["screen_box"]),
+                        coin_box=scale(data["coin_box"]), mesh_visibility=data["mesh_visibility"],
+                        wires_brighter=data["wires_brighter"], flags=data["flags"], notes=data["notes"][:500])
+
+
+def subscription_detect(image_path: str, ctx: SkillContext) -> VisionResult:
+    """The same prompt, model and schema, run by the local Claude Code under its owner's login."""
+    from ... import claude_code
+    spec = ctx.skill.contract.model
+    content, original, sent = _prepare(image_path, ctx)
+    r = claude_code.ask(content, model=spec.id, effort=spec.effort, schema=RESPONSE_SCHEMA,
+                        system="You analyse photos and answer in the requested structure.")
+    ctx.add_usage(r.model, r.input_tokens, r.output_tokens, "plan")
+    return _to_result(r.data, original, sent)
+
+
+def claude_detect(image_path: str, ctx: SkillContext) -> VisionResult:
+    import anthropic
+
+    spec = ctx.skill.contract.model
+    content, original, sent = _prepare(image_path, ctx)
+    content[0]["transformations"] = {"oversized_image": "error"}
     kwargs = dict(
         model=spec.id, max_tokens=spec.max_tokens,
         output_config={"effort": spec.effort, "format": {"type": "json_schema", "schema": RESPONSE_SCHEMA}},
-        messages=[{"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                         "data": base64.standard_b64encode(buf.getvalue()).decode()},
-             "transformations": {"oversized_image": "error"}},
-            {"type": "text", "text": prompt},
-        ]}],
+        messages=[{"role": "user", "content": content}],
     )
     try:
         if spec.fallbacks == "default":
@@ -204,20 +235,7 @@ def claude_detect(image_path: str, ctx: SkillContext) -> VisionResult:
     if resp.stop_reason == "refusal":
         raise ValueError("vision model declined the request")
     text = next((b.text for b in resp.content if getattr(b, "type", "") == "text"), None)
-    data = json.loads(text)  # schema-constrained; a failure here becomes a safe referral
-
-    sx, sy = W / rw, H / rh
-
-    def scale(b):
-        if b is None:
-            return None
-        x0, x1 = sorted((min(max(b["x0"], 0), rw), min(max(b["x1"], 0), rw)))
-        y0, y1 = sorted((min(max(b["y0"], 0), rh), min(max(b["y1"], 0), rh)))
-        return [x0 * sx, y0 * sy, x1 * sx, y1 * sy]
-
-    return VisionResult(is_vent=data["is_vent"], screen_box=scale(data["screen_box"]),
-                        coin_box=scale(data["coin_box"]), mesh_visibility=data["mesh_visibility"],
-                        wires_brighter=data["wires_brighter"], flags=data["flags"], notes=data["notes"][:500])
+    return _to_result(json.loads(text), original, sent)  # schema-constrained; a failure becomes a safe referral
 
 
 # ---- cache --------------------------------------------------------------------------------
@@ -249,4 +267,5 @@ def detect(image_path: str, ctx: SkillContext) -> VisionResult:
     mode = config.vision_mode()
     if ctx.skill.contract.model.provider == "none":
         mode = "oracle"
-    return {"oracle": oracle_detect, "claude": claude_detect, "cached": cached_detect}[mode](image_path, ctx)
+    return {"oracle": oracle_detect, "claude": claude_detect, "cached": cached_detect,
+            "subscription": subscription_detect}[mode](image_path, ctx)

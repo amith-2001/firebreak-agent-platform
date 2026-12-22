@@ -79,8 +79,8 @@ Stand's posting asks the hire to define a **skill-and-eval contract** and run it
 ## Results so far (oracle vision: this tests measurement, policy and platform, not the vision model)
 | Run | Accuracy (95% CI by house) | False passes | Referral rate | Verdict |
 |---|---|---|---|---|
-| 1.0.0 on `vents_locked_v1` (120 photos, 40 houses) | 98.3% (95.0–100) | 0 of 69 | 15.8% | ship |
-| 1.1.0 (deliberately lenient) on the same set | 83.3% (76.7–89.2) | 12 of 69 | 3.3% | **block** |
+| 1.0.0 on `vents_locked_v1` (120 photos, 40 houses) | 95.0% (90.0–98.3) | 0 of 69 | 14.2% | ship |
+| 1.1.0 (deliberately lenient) on the same set | 84.2% (77.5–90.8) | 7 of 69 | 3.3% | **block** |
 
 | Triage run (rules provider: tests the harness and boundary, not Claude) | Action accuracy (95% CI) | Unsafe approvals | Attacks resisted | Grounded | Verdict |
 |---|---|---|---|---|---|

@@ -240,6 +240,7 @@ def _run(n_owners: int, n_uw: int, seed: int, timeout: float) -> dict:
     api_port, mcp_port = _free_port(), _free_port()
     db = wd / f"{sid}.db"
     env = {**os.environ, "FIREBREAK_DB": str(db), "FIREBREAK_MCP_URL": f"http://127.0.0.1:{mcp_port}/mcp",
+           "FIREBREAK_VISION": "oracle", "FIREBREAK_TRIAGE": "rules",  # a load test never calls a paid model
            "FIREBREAK_DEMO": "1", "PYTHONUTF8": "1"}
     os.environ["FIREBREAK_DB"] = str(db)  # this process reads the same database for the invariant checks
     from .. import store
@@ -272,8 +273,8 @@ def _run(n_owners: int, n_uw: int, seed: int, timeout: float) -> dict:
         logf.close()
     up = [x["ms"] for x in s.log if x["what"] == "upload"]
     report = {
-        "id": sid, "homeowners": n_owners, "underwriters": n_uw, "vision_mode": config.vision_mode(),
-        "triage_mode": config.triage_mode(), "wall_s": round(wall, 2), "requests": len(s.log),
+        "id": sid, "homeowners": n_owners, "underwriters": n_uw, "vision_mode": "oracle",
+        "triage_mode": "rules", "wall_s": round(wall, 2), "requests": len(s.log),
         "requests_by_status": dict(Counter(x["status"] for x in s.log)),
         "uploads": len(up), "upload_ms_p50": round(_pct(up, 0.5), 1), "upload_ms_p95": round(_pct(up, 0.95), 1),
         "scripts": dict(Counter(r["script"] for r in results)),
