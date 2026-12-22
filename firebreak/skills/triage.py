@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+import httpx
 from mcp import Client
 from mcp.client.oauth import BearerAuth
 
@@ -31,6 +32,15 @@ def _text(result) -> dict:
     if sc is not None:
         return sc.get("result", sc) if isinstance(sc, dict) and set(sc) == {"result"} else sc
     return json.loads(result.content[0].text)
+
+
+def _root_cause(e: BaseException) -> BaseException:
+    """The MCP client wraps anything raised while it is open in an ExceptionGroup. Unwrap it, so the
+    runtime can tell "Claude is unavailable" from a refused call or a crash, and logs the real reason."""
+    while isinstance(e, BaseExceptionGroup):
+        known = [x for x in e.exceptions if isinstance(x, (ProviderUnavailable, PermissionError))]
+        e = (known or e.exceptions)[0]
+    return e
 
 
 def rules_triage(ref: dict, ev: dict) -> dict:
@@ -133,10 +143,11 @@ async def run(inputs: TriageInput, ctx: SkillContext) -> dict:
                 await call("submit_triage", {"referral_id": inputs.referral_id, **t})
                 ctx.add_usage("rules", 0, 0, "none")
                 provider = "rules"
-    except (OSError, ExceptionGroup) as e:  # MCP server unreachable
-        if isinstance(e, ExceptionGroup) and not e.subgroup((OSError, ConnectionError)):
-            raise
-        raise ProviderUnavailable(f"MCP server unreachable at {policy.MCP_RESOURCE}") from e
+    except (OSError, ExceptionGroup) as e:
+        cause = _root_cause(e)
+        if isinstance(cause, (OSError, httpx.TransportError)) and not isinstance(cause, PermissionError):
+            raise ProviderUnavailable(f"MCP server unreachable at {policy.MCP_RESOURCE}") from e
+        raise cause
     return TriageOutput(referral_id=inputs.referral_id, priority=t["priority"], category=t["category"],
                         summary=t["summary"], recommended_action=t["recommended_action"],
                         evidence_cited=t.get("evidence_cited", []), provider=provider).model_dump()
