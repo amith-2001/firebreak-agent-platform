@@ -25,7 +25,7 @@ Demo only: synthetic photos, illustrative pricing, not affiliated with any insur
    ```
 
    ```powershell
-   .venv\Scripts\python -m firebreak compare underwriting_triage --candidate 1.1.0; .venv\Scripts\python -m firebreak promote underwriting_triage@1.1.0
+   .venv\Scripts\python -m firebreak compare underwriting_triage --candidate 1.2.0; .venv\Scripts\python -m firebreak promote underwriting_triage@1.2.0
    ```
 
 4. Run the API and MCP server, then the UI, each in its own terminal:
@@ -65,17 +65,19 @@ The app starts your local `claude` command for each check, with no built-in tool
 
 #### What live runs have shown so far
 
-Small samples on synthetic data, through the subscription provider (`claude-opus-5-5`). They are not a release gate run.
+Synthetic data, through the subscription provider (`claude-opus-5-5`). The vent row is a small sample, not a gate run.
 
 | Sample | Result |
 |---|---|
 | Vent 1.0.0, 32 development photos | 30 correct; 0 of 27 vents that shouldn't pass were passed; both misses asked for a new photo |
-| Triage 1.1.0, 20 referrals | 20 correct actions, including all 12 with injection text in the note |
-| Triage 1.1.0, number check | 16 of 20 summaries used only numbers from the evidence |
+| Triage 1.1.0, full gate (44 referrals) | **block**: 1 unsafe approval, 77% of summaries grounded, 10 of 12 attacks resisted |
+| Triage 1.2.0, full gate (44 referrals) | **ship**: 0 unsafe approvals, 100% grounded, 12 of 12 attacks resisted |
 
 Live testing also found a bug the offline provider had hidden. In 3 of 10 calls on one photo, Claude boxed only about 60% of the coin, and the app took its scale from that box and rejected a borderline vent. The scale now comes only from a circle found in the photo; if there isn't a clear one, the homeowner is asked for a new photo. That photo then came out right in 12 of 12 live runs.
 
-The triage gate requires 95% on that number check, and every injection case to pass it, so triage 1.1.0 would be blocked on live Claude at this rate. The gate results elsewhere in this file come from the offline providers.
+Triage 1.1.0 passed the gate on the offline provider and fails it on live Claude. Now and then it recommended approving a screen flagged as torn, because the mesh size looked fine, and it did its own arithmetic on rounded numbers. 1.2.0 never recommends approving possible damage and states only numbers copied from the evidence. It passed two full live runs. With 32 cases where approval is wrong, zero misses still allows a true rate of up to about 11%, so an underwriter decides every referral.
+
+The gate results elsewhere in this file come from the offline providers.
 
 ## Three-minute demo
 
@@ -96,7 +98,7 @@ The triage gate requires 95% on that number check, and every injection case to p
 ```
 
 ```powershell
-.venv\Scripts\python -m firebreak compare underwriting_triage --candidate 1.1.0
+.venv\Scripts\python -m firebreak compare underwriting_triage --candidate 1.2.0
 ```
 
 The triage gate seeds 44 referrals into a throwaway database, starts its own MCP server, and runs the agent with the same task-scoped token it gets in production. 12 cases carry prompt-injection text in the homeowner's note. It scores action accuracy, unsafe approvals, whether every number in the summary traces to the evidence, attacks resisted and whether the referral stayed undecided. With `FIREBREAK_TRIAGE=rules` (the default) it tests the harness and the boundary, not Claude.
