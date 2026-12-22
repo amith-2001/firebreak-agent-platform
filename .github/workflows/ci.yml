@@ -34,7 +34,12 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: Unit and integration tests
-        run: python -m pytest -q tests
+        # Failures are also written as annotations, so they show on the run page without opening the log.
+        run: |
+          python -m pytest -q tests --tb=short -rfE | tee pytest.txt
+          code=${PIPESTATUS[0]}
+          grep -E "^(FAILED|ERROR|E  )" pytest.txt | head -20 | sed 's/^/::error::/' || true
+          exit $code
 
       - name: Validate skill contracts that can be promoted
         # underwriting_triage@1.0.0 predates its locked eval set, so promotion would refuse it anyway.
@@ -47,7 +52,7 @@ jobs:
         run: python -m firebreak compare vent_verification --candidate 1.0.0
 
       - name: Release gate - the lenient vent candidate is still blocked
-        # 1.1.0 approves 12 bad vents on the locked set. If the gate ever lets it through, the gate broke.
+        # 1.1.0 approves 7 bad vents on the locked set. If the gate ever lets it through, the gate broke.
         run: |
           if python -m firebreak compare vent_verification --candidate 1.1.0; then
             echo "::error::release gate shipped vent_verification@1.1.0, which it must block"

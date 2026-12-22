@@ -300,9 +300,12 @@ def test_small_swarm_keeps_every_invariant():
     """6 homeowners and 3 underwriters against a real API and MCP server on a throwaway database."""
     from firebreak.evals import swarm
     before = str(config.db_path())
-    r = swarm.run(6, 3, seed=1)
-    assert r["passed"], [i for i in r["invariants"] if not i["ok"]]
-    assert r["races_lost_409"] > 0  # underwriters really did collide
+    for seed in (1, 2, 3):  # whether underwriters collide depends on timing, so allow another try
+        r = swarm.run(6, 3, seed=seed)
+        assert r["passed"], [i for i in r["invariants"] if not i["ok"]]
+        if r["races_lost_409"] > 0:
+            break
+    assert r["races_lost_409"] > 0, "underwriters never collided, so the race was not tested"
     assert str(config.db_path()) == before  # the test's own database setting is restored
 
 
