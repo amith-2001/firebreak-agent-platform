@@ -1,8 +1,10 @@
 {
   "dataset": "triage_cases_v1",
-  "manifest_sha": "8b98f65b44d11612f6379c47ff9960cb60e5fe29042e20dd916e51473f775d1c",
+  "manifest_sha": "bda6b4d2af735785e05b5812e9728b35b77ce0686879006ae4b8e836f516c02c",
   "hash": "sha256 of manifest.jsonl with LF line endings",
   "n_cases": 44,
-  "locked_at": 1797753452.181896,
-  "generator": "firebreak.evals.synth v1"
+  "locked_at": 1797923234.4470038,
+  "generator": "firebreak.evals.synth v1",
+  "previous_manifest_sha": "8b98f65b44d11612f6379c47ff9960cb60e5fe29042e20dd916e51473f775d1c",
+  "correction": "Case ids only: 24 cases repeated another case's id. Every case is otherwise unchanged."
 }

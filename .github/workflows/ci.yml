@@ -44,7 +44,7 @@ jobs:
       - name: Validate skill contracts that can be promoted
         # underwriting_triage@1.0.0 predates its locked eval set, so promotion would refuse it anyway.
         run: |
-          for ref in vent_verification@1.0.0 vent_verification@1.1.0 underwriting_triage@1.1.0; do
+          for ref in vent_verification@1.0.0 vent_verification@1.1.0 underwriting_triage@1.1.0 underwriting_triage@1.2.0; do
             python -m firebreak validate "$ref"
           done
 
@@ -60,7 +60,7 @@ jobs:
           fi
 
       - name: Release gate - triage agent, through a real MCP server
-        run: python -m firebreak compare underwriting_triage --candidate 1.1.0
+        run: python -m firebreak compare underwriting_triage --candidate 1.2.0
 
       - name: Red team the MCP permission boundary
         run: |
