@@ -2,6 +2,8 @@
 
 A small platform for shipping agent skills safely: executable contracts, one policy engine for REST, MCP and the runtime, a decision store, evals on the production runtime, and a release gate that risk owns. The first workflow verifies ember-resistant vents from a homeowner's photo; the second is an underwriting triage agent that works only through MCP.
 
+**[Watch the demo (2:38)](https://youtu.be/xFFPccpUuCE)**: a real run on live Claude, from the homeowner's photo to the underwriter's decision and the release gate.
+
 Demo only: synthetic photos, illustrative pricing, not affiliated with any insurer. The plan and results are in [PLAN.md](PLAN.md).
 
 ## Run it
