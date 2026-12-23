@@ -15,3 +15,6 @@ runs/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# demo recordings live on YouTube, not in git
+/firebreak-demo*.mp4
